@@ -9,6 +9,7 @@ pub(super) enum Tool {
     Computer,
     Logs,
     Processes,
+    Profiler,
     Environment,
     Docker,
     Services,
@@ -16,11 +17,12 @@ pub(super) enum Tool {
 
 impl Tool {
     /// Navigation order of the rail.
-    pub(super) const ALL: [Self; 9] = [
+    pub(super) const ALL: [Self; 10] = [
         Self::Overview,
         Self::Computer,
         Self::Ports,
         Self::Processes,
+        Self::Profiler,
         Self::Services,
         Self::Docker,
         Self::Cleanup,
@@ -37,6 +39,7 @@ impl Tool {
             Self::Computer => "Computer",
             Self::Logs => "Logs",
             Self::Processes => "Processes",
+            Self::Profiler => "Profiler",
             Self::Environment => "Environment",
             Self::Docker => "Docker",
             Self::Services => "Services",
@@ -52,6 +55,7 @@ impl Tool {
             Self::Computer => "Hardware inventory",
             Self::Logs => "System logs",
             Self::Processes => "Process manager",
+            Self::Profiler => "Resource profiler",
             Self::Environment => "Developer environment",
             Self::Docker => "Docker containers",
             Self::Services => "Services",
@@ -67,6 +71,7 @@ impl Tool {
             Self::Computer => Glyph::Computer,
             Self::Logs => Glyph::Logs,
             Self::Processes => Glyph::Processes,
+            Self::Profiler => Glyph::Profiler,
             Self::Environment => Glyph::Environment,
             Self::Docker => Glyph::Docker,
             Self::Services => Glyph::Services,

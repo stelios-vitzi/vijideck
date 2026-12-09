@@ -28,6 +28,8 @@ mod processes;
 mod profile;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod profile_metadata;
+mod profiler;
+mod profiler_ui;
 mod services;
 mod services_ui;
 mod storage;

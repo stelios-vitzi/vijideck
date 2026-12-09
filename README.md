@@ -6,6 +6,7 @@ A native desktop toolkit for keeping an eye on your machine and managing your de
 
 - **System overview:** CPU and memory usage, storage, network activity, process groups, and a floating monitoring widget. Windows also provides GPU usage, extended hardware inventory, and a tray menu.
 - **Ports and processes:** Search TCP/UDP sockets, inspect their owning processes, and terminate a process after confirmation.
+- **Profiler:** Record CPU, memory, and disk I/O over time for a process tree or everything running from a project folder, including its listening ports and Compose containers. Save sessions to compare runs.
 - **Developer environment:** Find installed languages and tools, inspect versions and installation paths, and manage PATH entries and environment variables.
 - **Disk cleanup:** Find recognized development dependencies, caches, and build output, then review selected folders before permanently deleting them.
 - **Docker:** Browse containers, Compose projects, images, and volumes. Start, stop, or remove containers, follow logs, and open a container shell through your desktop terminal.

@@ -374,6 +374,7 @@ pub enum Glyph {
     Computer,
     Ports,
     Processes,
+    Profiler,
     Services,
     Docker,
     Cleanup,
@@ -431,6 +432,16 @@ impl Glyph {
                 (3.6, 0.5),
                 (7.0, 0.5),
             ]),
+            Self::Profiler => {
+                // Stopwatch: dial, crown, side button, and a hand.
+                let dial = center + Vec2::new(0.0, 1.2);
+                p.circle_stroke(dial, 5.8, s);
+                line(&[(0.0, -4.6), (0.0, -6.6)]);
+                line(&[(-2.2, -7.0), (2.2, -7.0)]);
+                line(&[(4.3, -3.6), (5.6, -4.9)]);
+                p.line_segment([dial, dial + Vec2::new(2.4, -2.6)], s);
+                p.circle_filled(dial, 1.1, color);
+            }
             Self::Services => {
                 p.circle_stroke(center, 4.8, s);
                 p.circle_stroke(center, 1.8, s);
@@ -480,8 +491,16 @@ impl Glyph {
 }
 
 pub fn nav_item(ui: &mut egui::Ui, glyph: Glyph, label: &str, selected: bool) -> egui::Response {
-    let (rect, response) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 36.0), egui::Sense::click());
+    // Short windows tighten rows so every tool and the rail footer fit.
+    let height = if ui.ctx().content_rect().height() < 660.0 {
+        30.0
+    } else {
+        36.0
+    };
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), height),
+        egui::Sense::click(),
+    );
     let hovered = response.hovered() || response.has_focus();
     let p = ui.painter();
     if hovered && !selected {

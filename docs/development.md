@@ -59,6 +59,12 @@ previews also support `VIJIDECK_PREVIEW_COMPACT=1`.
 
 Use `VIJIDECK_PREVIEW_VIEW=settings` to capture the update settings with a sample release.
 
+Profiler previews use `VIJIDECK_PREVIEW_VIEW=profiler` (a recording session),
+`profiler-details` (the same session scrolled to processes, ports and containers),
+or `profiler-picker` (target picker and saved sessions). They use synthetic data:
+nothing is sampled, saved, or excluded. All support `VIJIDECK_PREVIEW_COMPACT=1`.
+Profiler tests sample and stop a disposable sleeping child process.
+
 ## License metadata
 
 VijiDeck is MIT licensed. Linux packages install AppStream metadata declaring `MIT`

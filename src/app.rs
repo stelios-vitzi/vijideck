@@ -30,6 +30,7 @@ pub struct VijiDeck {
     active_tool: Tool,
     logs_only: bool,
     processes: crate::processes::Processes,
+    profiler: crate::profiler_ui::Profiler,
     overview: crate::overview::Overview,
     cleanup: Option<crate::cleanup_ui::Cleanup>,
     logs: crate::logs_ui::Logs,
@@ -125,6 +126,7 @@ impl VijiDeck {
             active_tool: Tool::Overview,
             logs_only: false,
             processes: crate::processes::Processes::new(cc.egui_ctx.clone()),
+            profiler: crate::profiler_ui::Profiler::new(cc.egui_ctx.clone()),
             overview: crate::overview::Overview::new(cc.egui_ctx.clone()),
             cleanup: None,
             logs: crate::logs_ui::Logs::new(),
@@ -175,6 +177,11 @@ impl VijiDeck {
                 Ok("overview" | "widget") => self.active_tool = Tool::Overview,
                 Ok("computer") => self.active_tool = Tool::Computer,
                 Ok("processes") => self.active_tool = Tool::Processes,
+                Ok(view @ ("profiler" | "profiler-details" | "profiler-picker")) => {
+                    self.active_tool = Tool::Profiler;
+                    self.profiler
+                        .preview(view == "profiler-picker", view == "profiler-details");
+                }
                 Ok("environment") => self.active_tool = Tool::Environment,
                 Ok("docker") => self.active_tool = Tool::Docker,
                 Ok("services") => self.active_tool = Tool::Services,
@@ -270,6 +277,7 @@ impl VijiDeck {
         let ready = match self.active_tool {
             Tool::Environment => self.environment.preview_ready(),
             Tool::Processes => self.processes.preview_ready(),
+            Tool::Profiler => self.profiler.preview_ready(),
             Tool::Overview => self.overview.preview_ready(),
             Tool::Computer => self.overview.computer_preview_ready(),
             Tool::Logs => self.logs.preview_ready(),
@@ -474,6 +482,7 @@ impl eframe::App for VijiDeck {
         }
         self.docker.poll();
         self.services.poll();
+        self.profiler.poll();
         if let Some(cleanup) = &mut self.cleanup {
             cleanup.poll();
         }
@@ -535,6 +544,7 @@ impl eframe::App for VijiDeck {
             Tool::Services => self.services.show(ctx),
             Tool::Environment => self.environment.show(ctx),
             Tool::Processes => self.processes.show(ctx),
+            Tool::Profiler => self.profiler.show(ctx),
             Tool::Logs => self.logs.show(ctx),
             Tool::Computer => self.overview.show_computer(ctx),
             Tool::Overview => {

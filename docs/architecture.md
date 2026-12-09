@@ -23,6 +23,7 @@ packages or an async runtime.
 | `command.rs` | Bounded capture and deadlines for finite external commands |
 | `overview.rs`, `gpu.rs`, `volumes.rs` | Telemetry, hardware inventory, and shared volume policy |
 | `processes.rs` | Process inventory, grouping, sorting, and process view |
+| `profiler.rs`, `profiler/sampler.rs` / `profiler_ui.rs` | Session membership, statistics, Docker parsing and storage encoding; one-second sampling worker / picker, charts, members and saved sessions |
 | `environment*.rs`, `profile.rs` | Tool catalog, discovery, provenance and views / persistent settings adapters and serialized profile replacement |
 | `worker.rs` | Finite-job completion, panic reporting and disconnected-channel handling |
 | `logs.rs` / `logs_ui.rs`, `logs_list.rs`, `logs_access.rs` | OS log providers / presentation and explicit access requests |

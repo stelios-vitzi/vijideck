@@ -44,7 +44,7 @@ pub struct Snapshot {
     pub warnings: Vec<String>,
 }
 
-fn sockets() -> (Vec<Port>, Vec<String>) {
+pub(crate) fn sockets() -> (Vec<Port>, Vec<String>) {
     let mut ports = Vec::new();
     let mut warnings = Vec::new();
     for (family, family_name) in [(Af::IPV4, "IPv4"), (Af::IPV6, "IPv6")] {
