@@ -17,7 +17,7 @@ VijiDeck runs as a native application, without a browser UI, webview, or applica
 
 ## Get started
 
-Download available packages from [GitHub Releases](https://github.com/SteliosDaVitzi/vijideck/releases), or build from source below. CI builds are also available as artifacts in [Actions](https://github.com/SteliosDaVitzi/vijideck/actions).
+Download available packages from [GitHub Releases](https://github.com/stelios-vitzi/vijideck/releases), or build from source below. CI builds are also available as artifacts in [Actions](https://github.com/stelios-vitzi/vijideck/actions).
 
 | Platform | Packages | Notes |
 | --- | --- | --- |
@@ -36,7 +36,7 @@ Install stable [Rust](https://rustup.rs/) and the native dependencies for your O
 - **Ubuntu/Debian:** `sudo apt-get install build-essential pkg-config libclang-dev libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev libwayland-dev libxkbcommon-dev`.
 
 ```sh
-git clone https://github.com/SteliosDaVitzi/vijideck.git
+git clone https://github.com/stelios-vitzi/vijideck.git
 cd vijideck
 cargo run --locked --release
 ```

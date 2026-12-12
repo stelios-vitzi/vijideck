@@ -14,7 +14,7 @@ use std::{
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const RELEASES: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases");
-const REPOSITORY: &str = "https://api.github.com/repos/SteliosDaVitzi/vijideck";
+const REPOSITORY: &str = "https://api.github.com/repos/stelios-vitzi/vijideck";
 const MAX_PACKAGE: u64 = 256 * 1024 * 1024;
 const HELPER: &str = if cfg!(windows) {
     "update-helper.exe"

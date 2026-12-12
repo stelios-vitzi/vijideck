@@ -13,7 +13,7 @@
   </description>
   <launchable type="desktop-id">vijideck.desktop</launchable>
   <provides><binary>vijideck</binary></provides>
-  <url type="homepage">https://github.com/SteliosDaVitzi/vijideck</url>
-  <url type="bugtracker">https://github.com/SteliosDaVitzi/vijideck/issues</url>
+  <url type="homepage">https://github.com/stelios-vitzi/vijideck</url>
+  <url type="bugtracker">https://github.com/stelios-vitzi/vijideck/issues</url>
   <categories><category>System</category><category>Utility</category></categories>
 </component>

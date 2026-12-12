@@ -4,7 +4,7 @@ Security fixes target the latest development version and latest release. There
 is no commitment to backport fixes or to a response deadline.
 
 Do not post vulnerabilities, secrets, or sensitive logs in public issues. Use
-[GitHub private vulnerability reporting](https://github.com/SteliosDaVitzi/vijideck/security/advisories/new)
+[GitHub private vulnerability reporting](https://github.com/stelios-vitzi/vijideck/security/advisories/new)
 if enabled. Otherwise, contact the maintainer privately at
 stelios_vitzi@hotmail.com to arrange disclosure before sending sensitive details.
 
