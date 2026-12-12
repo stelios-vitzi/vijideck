@@ -3,8 +3,6 @@ name: Rust desktop
 on:
   pull_request:
   workflow_dispatch:
-  # Version tags are built by release.yml, which calls this workflow.
-  workflow_call:
 permissions:
   contents: read
 concurrency:

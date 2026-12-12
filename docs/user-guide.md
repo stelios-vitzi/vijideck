@@ -31,7 +31,7 @@ On Windows, Processes groups Explorer and its descendants separately from system
 
 Overview and Disk cleanup share the same volume filter. Linux hides boot/EFI, Docker/Podman/container runtime mounts, Snap images, and virtual system filesystems; ordinary root, home, data, and removable volumes remain visible. Cleanup also skips recognized container storage trees during discovery and cached-result validation. Its mount-boundary checks continue to use the complete mount list. On macOS, the writable Data volume is preferred over the paired system root when present; internal APFS service volumes are hidden and external volumes remain visible. Windows drive letters and mounted data volumes are retained.
 
-The regression tests exercise Windows, macOS, and Linux grouping and volume rules on every CI runner. Native CI builds cover Windows x64, macOS Intel/Apple Silicon, and Linux x64; interactive desktop behavior still requires validation on each operating system.
+The regression tests exercise Windows, macOS, and Linux grouping and volume rules on every CI runner. Native CI builds cover Windows x64 and Linux x64; interactive desktop behavior still requires validation on each operating system.
 
 ## Profiler
 

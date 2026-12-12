@@ -17,7 +17,7 @@ VijiDeck runs as a native application, without a browser UI, webview, or applica
 
 ## Get started
 
-Download available packages from [GitHub Releases](https://github.com/stelios-vitzi/vijideck/releases), or build from source below. CI builds are also available as artifacts in [Actions](https://github.com/stelios-vitzi/vijideck/actions).
+Download available packages from [GitHub Releases](https://github.com/stelios-vitzi/vijideck/releases), or build from source below. macOS packages are paused after 0.3.0; on a Mac, build from source or use 0.3.0.
 
 | Platform | Packages | Notes |
 | --- | --- | --- |
@@ -25,7 +25,7 @@ Download available packages from [GitHub Releases](https://github.com/stelios-vi
 | macOS Intel / Apple Silicon | Architecture-specific DMG | Drag VijiDeck into Applications |
 | Linux x64 | Debian package and portable tarball | CI uses Ubuntu 22.04; compatible desktop libraries are required |
 
-Packages are currently unsigned by a trusted publisher; macOS uses an ad-hoc signature. Windows SmartScreen or macOS Gatekeeper may warn or block installation. Automatic updates are not available. Platform builds run in CI, but interactive behavior needs testing on each OS.
+Packages are currently unsigned by a trusted publisher; macOS uses an ad-hoc signature. Windows SmartScreen or macOS Gatekeeper may warn or block installation. Automatic updates are not available. Windows and Linux packages are tested when they are built, but interactive behavior needs testing on each OS.
 
 ### Build from source
 

@@ -19,6 +19,12 @@ Preserve process identity checks, filesystem boundary validation, and confirmati
 flows for destructive operations. Use disposable fixtures when checking deletion,
 process termination, environment edits, or Docker actions.
 
+## Releases
+
+Releases are built on the owner's machines by the private `desktop-builder` repository, normally checked out next to
+this one. Read its `AGENTS.md` before any release or CI work. Do not add GitHub-hosted release builds here, and never
+attach a self-hosted runner to this public repository. Ask the owner before changing the version, tagging, or releasing.
+
 ## Validation
 
 For Rust code changes, run the applicable repository checks:
