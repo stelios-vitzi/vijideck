@@ -1,6 +1,6 @@
 [package]
 name = "vijideck"
-version = "0.3.1-rc.1"
+version = "0.3.1-rc.2"
 edition = "2024"
 description = "VijiDeck desktop utilities for system overview, port management, and disk cleanup"
 license = "MIT"

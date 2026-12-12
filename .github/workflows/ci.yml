@@ -1,7 +1,6 @@
 name: Rust desktop
+# Releases are built on our own machines. GitHub only checks pull requests, which must never run there.
 on:
-  push:
-    branches: ['**']
   pull_request:
   workflow_dispatch:
   # Version tags are built by release.yml, which calls this workflow.
@@ -16,10 +15,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-15-intel, macos-15, ubuntu-22.04]
+        os: [windows-latest, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
-    env:
-      MACOSX_DEPLOYMENT_TARGET: '11.0'
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
