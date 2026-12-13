@@ -70,6 +70,10 @@ this computer. `cargo test print_real_startup -- --ignored --nocapture` lists th
 `cargo test toggles_a_disposable -- --ignored` registers a temporary entry for the current user,
 turns it off and on, and removes it.
 
+Environment previews use `environment-list` (synthetic data) or `environment-open` (this computer), both
+with every card open, or `environment` for this computer with closed cards.
+`cargo test print_real_environment -- --ignored --nocapture` lists the installations found.
+
 Use `VIJIDECK_PREVIEW_VIEW=settings` to capture the update settings with a sample release.
 
 Profiler previews use `VIJIDECK_PREVIEW_VIEW=profiler` (a recording session),

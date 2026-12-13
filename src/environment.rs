@@ -1,4 +1,7 @@
-use crate::environment_origin::{Origin, OriginDetector};
+use crate::environment_facts::{facts, recorded_version};
+use crate::environment_installs::{Entry, is_unrelated, overview, version_number};
+use crate::environment_origin::OriginDetector;
+use crate::environment_view::{self as view, Request};
 use crate::ui::*;
 use eframe::egui::{self, RichText};
 use eframe::emath::GuiRounding;
@@ -9,19 +12,28 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::environment_catalog::{TOOLS, spec};
-struct Entry {
-    name: &'static str,
-    path: PathBuf,
-    on_path: bool,
-    version: String,
-    origin: Origin,
-    /// The user explicitly allowed running this file outside trusted locations.
-    approved: bool,
-}
+use crate::environment_catalog::{Spec, TOOLS};
+
+const GROUPS: [&str; 15] = [
+    "Python",
+    "Node.js",
+    ".NET",
+    "Java",
+    "Rust",
+    "Go",
+    "Ruby",
+    "PHP",
+    "Deno",
+    "Bun",
+    "Containers",
+    "Git",
+    "Build tools",
+    "System package managers",
+    "Other tools",
+];
 /// Shown for executables found outside trusted install locations that the user
 /// has not approved. They are listed but never run automatically.
-const UNCHECKED: &str = "Version unavailable (not run: found outside trusted locations)";
+pub const UNCHECKED: &str = "Version unavailable (not run: found outside trusted locations)";
 /// Result of a user-approved version check: (path, version output).
 type Check = (PathBuf, String);
 enum ScanEvent {
@@ -42,6 +54,10 @@ pub struct Environment {
     path_notice: Option<String>,
     path_pending: Option<Receiver<Result<String, String>>>,
     run_confirmation: Option<PathBuf>,
+    /// Opening a folder or a settings page.
+    opening: Option<Receiver<Result<(), String>>>,
+    /// Opens every card, for screenshots.
+    expand: bool,
     checks: (mpsc::Sender<Check>, Receiver<Check>),
     icons: std::collections::HashMap<(&'static str, u32), Option<egui::TextureHandle>>,
 }
@@ -65,6 +81,8 @@ impl Environment {
             path_notice: None,
             path_pending: None,
             run_confirmation: None,
+            opening: None,
+            expand: false,
             checks: mpsc::channel(),
             icons: std::collections::HashMap::new(),
         }
@@ -107,7 +125,9 @@ impl Environment {
                         let Some(parent) = path.parent() else {
                             continue;
                         };
-                        if !candidates(parent, spec.exe).contains(&path) {
+                        if !candidates(parent, spec.exe).contains(&path)
+                            || is_unrelated(spec.exe, &path)
+                        {
                             continue;
                         }
                         let on_path = path_dirs.iter().any(|dir| {
@@ -122,18 +142,7 @@ impl Environment {
                             approvals.insert(canonical(&path));
                         }
                         let runnable = approved || trust.allows(&path);
-                        restored.push(Entry {
-                            name: spec.name,
-                            version: if runnable {
-                                version(&path, spec.arg)
-                            } else {
-                                UNCHECKED.into()
-                            },
-                            origin: detector.classify(spec.name, &path),
-                            path,
-                            on_path,
-                            approved,
-                        });
+                        restored.push(inspect(&detector, spec, path, on_path, approved, runnable));
                     }
                 }
                 let _ = tx.send(ScanEvent::Restored(restored));
@@ -186,6 +195,86 @@ impl Environment {
             let _ = tx.send((path, result));
         });
     }
+    /// Opens every card, and fills them with synthetic data unless `real`.
+    #[cfg(feature = "ui-preview")]
+    pub fn preview(&mut self, real: bool) {
+        use crate::{environment_facts::Facts, environment_origin::Origin};
+        self.expand = true;
+        if real {
+            return;
+        }
+        self.scanned = true;
+        let home = "C:/Users/example";
+        let entry = |name, path: String, version: &str, on_path, origin| Entry {
+            name,
+            path: path.into(),
+            on_path,
+            version: version.into(),
+            origin,
+            approved: false,
+            facts: Facts::default(),
+        };
+        let python = format!("{home}/AppData/Local/Programs/Python/Python313");
+        let installed = || Origin::Standalone("Python (PythonCore registry registration)".into());
+        let alias = format!("{home}/AppData/Local/Microsoft/WindowsApps/python.exe");
+        let editor = "C:/Program Files/Example Editor".to_owned();
+        self.entries = vec![
+            entry(
+                "Python",
+                alias,
+                "Python was not found",
+                true,
+                Origin::Unknown,
+            ),
+            entry(
+                "Python",
+                format!("{python}/python.exe"),
+                "Python 3.13.1",
+                true,
+                installed(),
+            ),
+            entry(
+                "pip",
+                format!("{python}/Scripts/pip.exe"),
+                "pip 25.3",
+                true,
+                installed(),
+            ),
+            entry(
+                "Python",
+                "C:/tools/python.exe".into(),
+                UNCHECKED,
+                false,
+                Origin::Unknown,
+            ),
+            entry(
+                "Python",
+                format!("{editor}/python/python.exe"),
+                "3.11.9",
+                false,
+                Origin::Unknown,
+            ),
+            entry(
+                "Python",
+                format!("{home}/.example/python.exe"),
+                "3.12.4",
+                false,
+                Origin::Unknown,
+            ),
+            entry(
+                ".NET",
+                "C:/Program Files/dotnet/dotnet.exe".into(),
+                "10.0.201",
+                true,
+                Origin::Unknown,
+            ),
+        ];
+        self.entries[6].facts = Facts {
+            sdks: vec!["10.0.201".into(), "9.0.203".into()],
+            runtimes: vec!["10.0.5".into(), "8.0.22".into()],
+            virtual_env: false,
+        };
+    }
     #[cfg(feature = "ui-preview")]
     pub fn preview_ready(&self) -> bool {
         (self.tab == 1 && self.variables.preview_ready())
@@ -199,6 +288,10 @@ impl Environment {
         if let Some(result) = self.path_pending.as_ref().and_then(crate::worker::poll) {
             self.path_pending = None;
             self.path_notice = Some(result.unwrap_or_else(|e| format!("PATH change failed: {e}")));
+        }
+        if let Some(result) = self.opening.as_ref().and_then(crate::worker::poll) {
+            self.opening = None;
+            self.path_notice = result.err();
         }
         let mut finished = false;
         let mut scan_error = None;
@@ -247,6 +340,7 @@ impl Environment {
             self.path_notice = Some(error);
         }
         self.finish_checks();
+        let mut request = None;
         egui::CentralPanel::default().frame(crate::ui::canvas(28)).show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
@@ -265,16 +359,17 @@ impl Environment {
             ui.add_space(12.0);
             if self.tab == 1 { self.variables.show(ui); return; }
             ui.add_space(18.0);
+            let overviews: Vec<_> = GROUPS.iter().map(|group| (*group, overview(group, &self.entries))).collect();
             let focus_search = ui.ctx().input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F));
             ui.horizontal(|ui| {
-                let width = (ui.available_width() - 130.0).clamp(200.0, 520.0);
+                let width = (ui.available_width() - 250.0).clamp(200.0, 520.0);
                 let input = text_input(ui, &mut self.query, "Search tools, versions or paths…", width);
                 if focus_search { input.request_focus(); }
                 if !self.query.is_empty() && ui.add(egui::Button::new("x").frame(false)).on_hover_text("Clear search").clicked() { self.query.clear(); }
-                ui.label(RichText::new(format!("{} installations", self.entries.len())).size(12.0).color(MUTED));
+                ui.label(RichText::new(view::totals(&overviews)).size(12.0).color(MUTED));
             });
             ui.add_space(8.0);
-            ui.label(RichText::new("PATH is inherited when VijiDeck starts. Searches are bounded and skip project dependencies and links. Files found outside trusted install locations are not run until you approve them.").size(11.0).color(MUTED));
+            ui.label(RichText::new("PATH is read when VijiDeck starts. Restart it to see changes made since then.").size(11.0).color(MUTED));
             ui.add_space(12.0);
             rule(ui);
             if self.rx.is_some() {
@@ -290,12 +385,14 @@ impl Environment {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 let query = self.query.trim().to_lowercase();
                 let mut visible = 0;
-                for group in ["Python", "Node.js", ".NET", "Java", "Rust", "Go", "Ruby", "PHP", "Deno", "Bun", "Containers", "Git", "Build tools", "System package managers", "Other tools"] {
-                    let group_matches = group.to_lowercase().contains(&query);
-                    let items: Vec<_> = self.entries.iter().filter(|e| group_for(e.name) == group && (group_matches || format!("{} {} {}", e.name, e.version, e.path.display()).to_lowercase().contains(&query))).collect();
-                    if items.is_empty() { continue; }
-                    let versions = group_versions(group, &self.entries);
-                    let summary = category_summary(&items);
+                for (group, mut overview) in overviews {
+                    if !group.to_lowercase().contains(&query) {
+                        overview.installs.retain(|install| install.matches(&query));
+                        for app in &mut overview.apps { app.installs.retain(|install| install.matches(&query)); }
+                        overview.apps.retain(|app| !app.installs.is_empty());
+                    }
+                    if overview.installs.is_empty() && overview.apps.is_empty() { continue; }
+                    let summary = view::summary(&overview);
                     visible += 1;
                     ui.add_space(8.0);
                     egui::Frame::new().fill(SURFACE).corner_radius(4).inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
@@ -307,7 +404,7 @@ impl Environment {
                             }).ok()
                         });
                         let id = ui.make_persistent_id(("environment-group", group));
-                        let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false);
+                        let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, self.expand);
                         if !query.is_empty() { state.set_open(true); }
                         let mut title_clicked = false;
                         let mut header = state.show_header(ui, |ui| {
@@ -331,104 +428,13 @@ impl Environment {
                                     ui.label(RichText::new(&summary).size(12.0).color(MUTED));
                                     title_clicked = response.clicked();
                                 });
-                                if !versions.is_empty() {
-                                    ui.add_space(2.0);
-                                    ui.horizontal_wrapped(|ui| {
-                                        for version in &versions {
-                                            let color = match version.origin {
-                                                "Bundled" => WARNING,
-                                                "Unknown origin" => MUTED,
-                                                _ => ACCENT,
-                                            };
-                                            egui::Frame::new()
-                                                .fill(color.gamma_multiply(0.09))
-                                                .stroke(egui::Stroke::new(1.0_f32, color.gamma_multiply(0.25)))
-                                                .corner_radius(8)
-                                                .inner_margin(egui::Margin::symmetric(5, 1))
-                                                .show(ui, |ui| {
-                                                    ui.label(RichText::new(&version.number).monospace().size(10.0).color(color));
-                                                }).response.on_hover_text(version.tooltip());
-                                        }
-                                    });
-                                }
+                                ui.horizontal_wrapped(|ui| view::versions(ui, group, &overview));
                             });
                         });
                         if title_clicked { header.toggle(); }
                         header.body(|ui| {
-                            ui.add_space(8.0);
-                            for category in ["Languages & runtimes", "Package managers", "Other tools"] {
-                                let section: Vec<_> = items.iter().copied().filter(|e| category_for(e.name) == category).collect();
-                                if section.is_empty() { continue; }
-                                ui.add_space(6.0);
-                                egui::Frame::new().fill(PANEL).corner_radius(5).inner_margin(egui::Margin::symmetric(12, 8)).show(ui, |ui| {
-                                ui.set_min_width(ui.available_width());
-                                let title = format!("{}   Â·   {}", category, section.len());
-                                let mut category_header = egui::CollapsingHeader::new(RichText::new(title).size(12.0).color(ACCENT).strong())
-                                    .id_salt((group, category)).default_open(true);
-                                if !query.is_empty() { category_header = category_header.open(Some(true)); }
-                                category_header.show(ui, |ui| {
-                                for origin in ["Standalone", "Managed", "Bundled", "Unknown origin"] {
-                                let origin_entries: Vec<_> = section.iter().copied().filter(|e| e.origin.label() == origin).collect();
-                                if origin_entries.is_empty() { continue; }
-                                ui.add_space(8.0);
-                                ui.label(RichText::new(origin).size(11.0).strong().color(if origin == "Bundled" { WARNING } else { MUTED }));
-                                for aliases in group_aliases(&origin_entries) {
-                                    let e = aliases[0];
-                                    ui.add_space(6.0);
-                                    ui.horizontal_wrapped(|ui| {
-                                        ui.label(RichText::new(e.name).strong());
-                                        ui.label(RichText::new(&e.version).size(12.0).color(MUTED));
-                                    });
-                                    for e in aliases {
-                                    ui.horizontal(|ui| {
-                                        ui.label(RichText::new(if e.on_path { "On PATH" } else { "Not on PATH" }).size(11.0).color(if e.on_path { ACCENT } else { WARNING }));
-                                        ui.label(RichText::new(e.origin.label()).size(11.0).color(MUTED)).on_hover_text(e.origin.description());
-                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                            ui.push_id(&e.path, |ui| {
-                                                let (menu_rect, menu_response) = ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::click());
-                                                if menu_response.hovered() || menu_response.has_focus() { ui.painter().rect_filled(menu_rect, 4.0, LINE); }
-                                                let menu_color = if menu_response.hovered() || menu_response.has_focus() { ACCENT } else { MUTED };
-                                                for offset in [-5.0, 0.0, 5.0] { ui.painter().circle_filled(menu_rect.center() + egui::vec2(0.0, offset), 1.4, menu_color); }
-                                                let menu_response = menu_response.on_hover_text("Installation actions");
-                                                egui::Popup::menu(&menu_response).show(|ui| {
-                                                        if let Some(dir) = e.path.parent() {
-                                                            let add = !e.on_path;
-                                                            if ui.button(if add { "Add to PATH" } else { "Remove from PATH" }).clicked() {
-                                                                self.path_confirmation = Some((dir.to_owned(), add));
-                                                                ui.close();
-                                                            }
-                                                        }
-                                                        if e.version == UNCHECKED
-                                                            && ui.button("Run to check version...").clicked() {
-                                                                self.run_confirmation = Some(e.path.clone());
-                                                                ui.close();
-                                                            }
-                                                        if let Some(url) = release_url(e.name)
-                                                            && ui.button("Official releases / downloads").clicked() {
-                                                                ui.ctx().open_url(egui::OpenUrl::new_tab(url));
-                                                                ui.close();
-                                                            }
-                                                    });
-                                                let (rect, copy) = ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::click());
-                                                if copy.hovered() || copy.has_focus() { ui.painter().rect_filled(rect, 4.0, LINE); }
-                                                let color = if copy.hovered() || copy.has_focus() { ACCENT } else { MUTED };
-                                                let a = egui::Rect::from_min_size(rect.min + egui::vec2(8.0, 6.0), egui::vec2(10.0, 12.0));
-                                                let b = a.translate(egui::vec2(3.0, 3.0));
-                                                ui.painter().rect_stroke(a, 1.0, egui::Stroke::new(1.0_f32, color), egui::StrokeKind::Inside);
-                                                ui.painter().rect_filled(b, 1.0, SURFACE);
-                                                ui.painter().rect_stroke(b, 1.0, egui::Stroke::new(1.0_f32, color), egui::StrokeKind::Inside);
-                                                if copy.on_hover_text("Copy path").clicked() { ui.ctx().copy_text(e.path.to_string_lossy().into_owned()); }
-                                            });
-                                            ui.add(egui::Label::new(RichText::new(e.path.to_string_lossy()).monospace().size(11.0).color(MUTED)).selectable(true).truncate()).on_hover_text(e.path.to_string_lossy());
-                                        });
-                                    });
-                                    }
-                                    ui.add_space(6.0);
-                                    rule(ui);
-                                }
-                                }
-                                });
-                                });
+                            if let Some(chosen) = view::body(ui, group, &overview, !query.is_empty() || self.expand) {
+                                request = Some(chosen);
                             }
                         });
                     });
@@ -439,6 +445,26 @@ impl Environment {
                 }
             });
         });
+        match request {
+            Some(Request::ChangePath { dir, add }) => self.path_confirmation = Some((dir, add)),
+            Some(Request::CheckVersion(path)) => self.run_confirmation = Some(path),
+            Some(Request::Show(path)) => {
+                self.opening = Some(crate::worker::spawn(move || {
+                    crate::file_manager::show(&path)
+                }));
+            }
+            #[cfg(windows)]
+            Some(Request::AliasSettings) => {
+                self.opening = Some(crate::worker::spawn(|| {
+                    Command::new("explorer.exe")
+                        .arg("ms-settings:advanced-apps")
+                        .spawn()
+                        .map(|_| ())
+                        .map_err(|error| format!("Could not open Windows settings: {error}"))
+                }));
+            }
+            None => {}
+        }
         if let Some((dir, add)) = self.path_confirmation.clone() {
             egui::Window::new(if add { "Add directory to PATH" } else { "Remove directory from PATH" }).collapsible(false).resizable(false).show(ctx, |ui| {
                 ui.label("This changes PATH for the whole directory, including any other tools it contains:");
@@ -470,7 +496,7 @@ impl Environment {
             });
         }
         if let Some(message) = self.path_notice.clone() {
-            egui::Window::new("PATH change")
+            egui::Window::new("Developer environment")
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -482,116 +508,34 @@ impl Environment {
         }
     }
 }
-fn category_summary(entries: &[&Entry]) -> String {
-    [
-        ("Languages & runtimes", "runtime", "runtimes"),
-        ("Package managers", "package manager", "package managers"),
-        ("Other tools", "other tool", "other tools"),
-    ]
-    .into_iter()
-    .filter_map(|(category, singular, plural)| {
-        let count = entries
-            .iter()
-            .filter(|entry| category_for(entry.name) == category)
-            .count();
-        (count > 0).then(|| format!("{count} {}", if count == 1 { singular } else { plural }))
-    })
-    .collect::<Vec<_>>()
-    .join(" Â· ")
-}
-// A group's primary runtime is distinct from its package managers and other tools.
-struct VersionPill {
-    number: String,
-    origin: &'static str,
-    evidence: Vec<String>,
-}
-impl VersionPill {
-    fn tooltip(&self) -> String {
-        format!("{}\n{}", self.origin, self.evidence.join("\n"))
+/// Reads an executable's details, and runs it for its version when allowed.
+fn inspect(
+    detector: &OriginDetector,
+    spec: &Spec,
+    path: PathBuf,
+    on_path: bool,
+    approved: bool,
+    runnable: bool,
+) -> Entry {
+    let mut text = if runnable {
+        version(&path, spec.arg)
+    } else {
+        UNCHECKED.into()
+    };
+    if version_number(&text).is_none()
+        && let Some(recorded) = recorded_version(spec.name, &path)
+    {
+        text = recorded;
     }
-}
-
-fn group_versions(group: &str, entries: &[Entry]) -> Vec<VersionPill> {
-    let mut versions: Vec<VersionPill> = Vec::new();
-    for entry in entries {
-        let primary = spec(entry.name).is_some_and(|spec| spec.primary && spec.group == group);
-        if primary && let Some(version) = version_number(&entry.version) {
-            let origin = entry.origin.label();
-            let evidence = entry.origin.description();
-            if let Some(existing) = versions
-                .iter_mut()
-                .find(|existing| existing.number == version && existing.origin == origin)
-            {
-                if !existing.evidence.contains(&evidence) {
-                    existing.evidence.push(evidence);
-                }
-            } else {
-                versions.push(VersionPill {
-                    number: version.to_owned(),
-                    origin,
-                    evidence: vec![evidence],
-                });
-            }
-        }
+    Entry {
+        name: spec.name,
+        version: text,
+        origin: detector.classify(spec.name, &path),
+        facts: facts(spec.name, &path),
+        path,
+        on_path,
+        approved,
     }
-    versions.sort_by(|a, b| (&a.number, a.origin).cmp(&(&b.number, b.origin)));
-    versions
-}
-
-fn version_number(output: &str) -> Option<&str> {
-    output.split_whitespace().find_map(|word| {
-        let word = word.trim_matches(|c: char| matches!(c, '"' | '\'' | '(' | ')' | ',' | ';'));
-        let word = word
-            .strip_prefix("go")
-            .or_else(|| word.strip_prefix('v'))
-            .unwrap_or(word);
-        let mut parts = word.split('.');
-        let first = parts.next()?;
-        let second = parts.next()?;
-        if !first.is_empty()
-            && first.bytes().all(|c| c.is_ascii_digit())
-            && second.as_bytes().first().is_some_and(u8::is_ascii_digit)
-        {
-            Some(word)
-        } else {
-            None
-        }
-    })
-}
-// Group only known aliases with the same reported installation and directory.
-// Distinct directories or version output remain separate installations.
-fn group_aliases<'a>(entries: &[&'a Entry]) -> Vec<Vec<&'a Entry>> {
-    let mut groups: Vec<Vec<&Entry>> = Vec::new();
-    for &entry in entries {
-        let alias = match entry.name {
-            "pip" | "pip3" => Some("pip"),
-            _ => None,
-        };
-        if let Some(key) = alias
-            && let Some(group) = groups.iter_mut().find(|group| {
-                let first = group[0];
-                matches!((key, first.name), ("pip", "pip" | "pip3"))
-                    && !first.version.starts_with("Version unavailable")
-                    && first.version == entry.version
-                    && first.path.parent() == entry.path.parent()
-                    && first.name != entry.name
-            })
-        {
-            group.push(entry);
-            continue;
-        }
-        groups.push(vec![entry]);
-    }
-    groups
-}
-fn category_for(name: &str) -> &'static str {
-    spec(name).map_or("Other tools", |s| s.category.label())
-}
-fn release_url(name: &str) -> Option<&'static str> {
-    spec(name).and_then(|s| s.release_url)
-}
-fn group_for(name: &str) -> &'static str {
-    spec(name).map_or("Other tools", |s| s.group)
 }
 fn candidates(dir: &Path, exe: &str) -> Vec<PathBuf> {
     #[cfg(windows)]
@@ -728,38 +672,31 @@ fn collect(
             for dir in dirs {
                 progress(dir);
                 for path in candidates(dir, spec.exe) {
-                    if seen.insert(canonical(&path)) {
-                        result.push(Entry {
-                            name: spec.name,
-                            version: version(&path, spec.arg),
-                            origin: detector.classify(spec.name, &path),
-                            path,
-                            on_path,
-                            approved: false,
-                        });
+                    if !is_unrelated(spec.exe, &path) && seen.insert(canonical(&path)) {
+                        result.push(inspect(detector, spec, path, on_path, false, true));
                     }
                 }
             }
         }
         for (runnable, found) in [(true, &trusted), (false, &untrusted)] {
             for path in &found[index] {
+                if is_unrelated(spec.exe, path) {
+                    continue;
+                }
                 let key = canonical(path);
                 let runnable = runnable || admin_only(&key);
                 let approved = !runnable && approvals.contains(&key);
                 if seen.insert(key) {
                     progress(path.parent().unwrap_or(path));
-                    result.push(Entry {
-                        name: spec.name,
-                        version: if runnable || approved {
-                            version(path, spec.arg)
-                        } else {
-                            UNCHECKED.into()
-                        },
-                        origin: detector.classify(spec.name, path),
-                        path: path.clone(),
-                        on_path: false,
+                    let runnable = runnable || approved;
+                    result.push(inspect(
+                        detector,
+                        spec,
+                        path.clone(),
+                        false,
                         approved,
-                    });
+                        runnable,
+                    ));
                 }
             }
         }
@@ -811,7 +748,11 @@ fn common_dirs() -> Vec<PathBuf> {
             common.push(PathBuf::from(p));
         }
     }
+    // Rebuilding from components gives one kind of separator on Windows.
     common
+        .iter()
+        .map(|dir| dir.components().collect())
+        .collect()
 }
 
 // Enumerate each directory once and retain only matching executable names.
@@ -948,93 +889,37 @@ fn version(path: &Path, args: &str) -> String {
 #[cfg(test)]
 mod discovery_tests {
     use super::*;
+    /// Lists what the page shows for this computer. Runs trusted tools for their version.
     #[test]
-    fn group_versions_deduplicates_runtime_versions_and_excludes_other_tools() {
-        let entry = |name, version: &str| Entry {
-            name,
-            path: PathBuf::from(name),
-            on_path: true,
-            version: version.into(),
-            origin: Origin::Unknown,
-            approved: false,
-        };
-        let entries = vec![
-            entry("Python", "Python 3.12.3"),
-            entry("Python 3", "Python 3.12.3"),
-            entry("Python", "Python 3.13.1"),
-            entry("Python", "Version unavailable (script wrapper)"),
-            entry("pip", "pip 25.1 from site-packages (python 3.12)"),
-            entry("Node.js", "v22.14.0"),
-            entry("npm", "10.9.2"),
-            entry("Java", "openjdk version \"21.0.4\" 2024-07-16"),
-            entry("Java compiler", "javac 17.0.1"),
-            entry("Go", "go version go1.23.3 windows/amd64"),
-        ];
-        let numbers = |group| {
-            group_versions(group, &entries)
-                .into_iter()
-                .map(|pill| pill.number)
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(numbers("Python"), ["3.12.3", "3.13.1"]);
-        assert_eq!(numbers("Node.js"), ["22.14.0"]);
-        assert_eq!(numbers("Java"), ["21.0.4"]);
-        assert_eq!(numbers("Go"), ["1.23.3"]);
-        assert!(group_versions("Other tools", &entries).is_empty());
-        assert_eq!(version_number("Version unavailable (timed out)"), None);
-    }
-    #[test]
-    fn identical_versions_keep_distinct_origin_pills() {
-        let entry = |origin| Entry {
-            name: "Python",
-            path: PathBuf::from("python"),
-            on_path: false,
-            version: "Python 3.12.3".into(),
-            origin,
-            approved: false,
-        };
-        let entries = vec![
-            entry(Origin::Bundled("Blender".into())),
-            entry(Origin::Unknown),
-            entry(Origin::Bundled("Editor".into())),
-        ];
-        let pills = group_versions("Python", &entries);
-        assert_eq!(pills.len(), 2);
-        let bundled = pills.iter().find(|pill| pill.origin == "Bundled").unwrap();
-        assert!(bundled.tooltip().contains("Blender"));
-        assert!(bundled.tooltip().contains("Editor"));
-    }
-    #[test]
-    fn groups_pip_aliases_only_for_same_verified_installation() {
-        let entry = |name, path: &str, version: &str| Entry {
-            name,
-            path: PathBuf::from(path),
-            on_path: true,
-            version: version.into(),
-            origin: Origin::Unknown,
-            approved: false,
-        };
-        let pip = entry(
-            "pip",
-            "python/Scripts/pip.exe",
-            "pip 25.3 from site-packages",
-        );
-        let pip3 = entry(
-            "pip3",
-            "python/Scripts/pip3.exe",
-            "pip 25.3 from site-packages",
-        );
-        let other = entry(
-            "pip3",
-            "other/Scripts/pip3.exe",
-            "pip 25.3 from site-packages",
-        );
-        let groups = group_aliases(&[&pip, &pip3, &other]);
-        assert_eq!(groups.len(), 2);
-        assert_eq!(groups[0].len(), 2);
-        let unknown = entry("pip3", "python/Scripts/pip3.exe", "Version unavailable");
-        let unknown_pip = entry("pip", "python/Scripts/pip.exe", "Version unavailable");
-        assert_eq!(group_aliases(&[&unknown_pip, &unknown]).len(), 2);
+    #[ignore]
+    fn print_real_environment() {
+        let entries = collect(&OriginDetector::new(), &Default::default(), &mut |_| {});
+        for group in GROUPS {
+            let overview = overview(group, &entries);
+            if overview.installs.is_empty() && overview.apps.is_empty() {
+                continue;
+            }
+            println!("\n{group}: {}", view::summary(&overview));
+            if let Some(text) = &overview.placeholder {
+                println!("  ! {text}");
+            }
+            for install in &overview.installs {
+                println!(
+                    "  {} | {:?} | {:?} | {:?} | {}",
+                    install.label(),
+                    install.status,
+                    install.source,
+                    install.includes,
+                    install.main().path.display()
+                );
+            }
+            for app in &overview.apps {
+                for install in &app.installs {
+                    let path = install.main().path.display();
+                    println!("    {} | {} | {path}", app.owner, install.label());
+                }
+            }
+        }
     }
     #[test]
     fn discovers_nested_installations_and_skips_project_dependencies() {

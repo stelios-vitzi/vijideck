@@ -8,28 +8,6 @@ pub enum Origin {
     Unknown,
 }
 
-impl Origin {
-    pub fn label(&self) -> &'static str {
-        match self {
-            Self::Standalone(_) => "Standalone",
-            Self::Managed(_) => "Managed",
-            Self::Bundled(_) => "Bundled",
-            Self::Unknown => "Unknown origin",
-        }
-    }
-
-    pub fn description(&self) -> String {
-        match self {
-            Self::Standalone(evidence) => format!("Standalone installation: {evidence}"),
-            Self::Managed(evidence) => format!("Package or version manager: {evidence}"),
-            Self::Bundled(evidence) => format!("Likely bundled with {evidence}"),
-            Self::Unknown => {
-                "Installation origin could not be determined from available evidence.".into()
-            }
-        }
-    }
-}
-
 #[derive(Debug)]
 struct InstalledApp {
     name: String,
@@ -79,6 +57,10 @@ impl OriginDetector {
             if contains(component) {
                 return Origin::Managed(format!("{name} directory"));
             }
+        }
+        // uv keeps the Python versions it downloads in its own data folder.
+        if parts.windows(2).any(|pair| pair == ["uv", "python"]) {
+            return Origin::Managed("uv directory".into());
         }
         if parts.iter().any(|part| {
             part.starts_with("blender ")
@@ -132,7 +114,10 @@ impl OriginDetector {
                 "Node.js" => name.starts_with("node.js"),
                 ".NET" => name.starts_with("microsoft .net") || name.starts_with(".net "),
                 "Java" | "Java compiler" => {
-                    name.starts_with("java ") || name.contains("jdk") || name.contains("openjdk")
+                    name.starts_with("java ")
+                        || name.starts_with("java(tm)")
+                        || name.contains("jdk")
+                        || name.contains("openjdk")
                 }
                 "Go" => name.starts_with("go programming language"),
                 "Ruby" => name.starts_with("ruby "),

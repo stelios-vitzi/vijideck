@@ -214,6 +214,10 @@ impl VijiDeck {
                     }
                 }
                 Ok("environment") => self.active_tool = Tool::Environment,
+                Ok(view @ ("environment-list" | "environment-open")) => {
+                    self.active_tool = Tool::Environment;
+                    self.environment.preview(view == "environment-open");
+                }
                 Ok("docker") => self.active_tool = Tool::Docker,
                 Ok("services") => {
                     self.active_tool = Tool::Processes;
