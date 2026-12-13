@@ -189,7 +189,11 @@ impl VijiDeck {
                         .preview(view == "profiler-picker", view == "profiler-details");
                 }
                 Ok(
-                    view @ ("drivers" | "drivers-first" | "drivers-updates" | "drivers-confirm"
+                    view @ ("drivers"
+                    | "drivers-first"
+                    | "drivers-updates"
+                    | "drivers-confirm"
+                    | "drivers-confirm-one"
                     | "drivers-installed"),
                 ) => {
                     self.active_tool = Tool::Drivers;

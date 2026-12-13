@@ -293,6 +293,52 @@ pub fn badge(ui: &mut egui::Ui, text: &str, color: Color32) {
     }
 }
 
+/// Modal dialog in the app's standard frame, narrowed to fit small windows.
+pub fn dialog<R>(
+    ctx: &egui::Context,
+    id: &str,
+    width: f32,
+    contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::ModalResponse<R> {
+    let id = egui::Id::new(id);
+    egui::Modal::new(id)
+        .area(egui::Modal::default_area(id).fade_in(!cfg!(feature = "ui-preview")))
+        .frame(
+            panel(PANEL, 24)
+                .stroke(Stroke::new(1.0_f32, LINE))
+                .corner_radius(12),
+        )
+        .show(ctx, |ui| {
+            ui.set_width(width.min(ctx.content_rect().width() - 96.0));
+            contents(ui)
+        })
+}
+
+/// Right-aligned dialog buttons, with the filled one last. Returns whether the
+/// user accepted, or `None` while undecided.
+pub fn dialog_buttons(ui: &mut egui::Ui, accept: &str, color: Color32) -> Option<bool> {
+    let mut answer = None;
+    let height = 36.0;
+    ui.allocate_ui_with_layout(
+        Vec2::new(ui.available_width(), height),
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| {
+            let label = RichText::new(accept).font(medium(13.0)).color(PANEL);
+            let button = egui::Button::new(label)
+                .fill(color)
+                .min_size(Vec2::new(96.0, height));
+            if ui.add(button).clicked() {
+                answer = Some(true);
+            }
+            let cancel = egui::Button::new("Cancel").min_size(Vec2::new(88.0, height));
+            if ui.add(cancel).clicked() {
+                answer = Some(false);
+            }
+        },
+    );
+    answer
+}
+
 pub fn field(ui: &mut egui::Ui, label: &str, value: &str) {
     caption(ui, label);
     ui.add(

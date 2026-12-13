@@ -305,58 +305,36 @@ impl Drivers {
         if self.confirmation.is_empty() {
             return;
         }
-        let mut answer = None;
-        let modal = egui::Modal::new(egui::Id::new("drivers_confirm")).show(ctx, |ui| {
-            ui.set_width(440.0);
-            let title = match self.confirmation.len() {
-                1 => "Install this update?".to_owned(),
-                count => format!("Install {count} updates?"),
-            };
-            ui.label(RichText::new(title).size(22.0));
+        let updates = &self.confirmation;
+        let (title, accept) = match updates.len() {
+            1 => ("Install this update?".to_owned(), "Install".to_owned()),
+            count => (
+                format!("Install {count} updates?"),
+                format!("Install {count} updates"),
+            ),
+        };
+        let modal = dialog(ctx, "drivers_confirm", 460.0, |ui| {
+            ui.label(RichText::new(title).font(medium(20.0)));
             ui.add_space(8.0);
+            let height = (ctx.content_rect().height() - 380.0).clamp(120.0, 260.0);
             egui::ScrollArea::vertical()
-                .max_height(200.0)
+                .max_height(height)
                 .show(ui, |ui| {
-                    ui.set_width(ui.available_width() - 14.0);
-                    for update in &self.confirmation {
-                        ui.add(egui::Label::new(&update.title).truncate());
-                        let mut details = vec![update.origin.to_owned()];
-                        if !update.offered.is_empty() {
-                            details.push(update.offered.clone());
+                    for (index, update) in updates.iter().enumerate() {
+                        if index > 0 {
+                            rule(ui);
                         }
-                        if update.caution {
-                            details.push(update.note.clone());
-                        }
-                        caption(ui, &details.join(" · "));
+                        chosen(ui, update);
                     }
                 });
-            ui.add_space(8.0);
-            caption(
-                ui,
-                "Windows will ask for administrator permission. The screen, sound or network can \
-                 stop for a moment, so save your work first. Installing accepts the maker's \
-                 license terms. VijiDeck never restarts the computer.",
-            );
-            if self
-                .confirmation
-                .iter()
-                .any(|update| matches!(update.install, Some(Install::Asus { .. })))
-            {
-                caption(
-                    ui,
-                    "ASUS packages open their own setup window, where you finish the installation.",
-                );
-            }
+            ui.add_space(10.0);
+            before_installing(ui, updates);
             ui.add_space(12.0);
-            ui.horizontal(|ui| {
-                if ui.button("Cancel").clicked() {
-                    answer = Some(false);
-                }
-                if ui.button(RichText::new("Install").color(ACCENT)).clicked() {
-                    answer = Some(true);
-                }
-            });
+            caption(ui, "Installing accepts the maker's license terms.");
+            ui.add_space(12.0);
+            dialog_buttons(ui, &accept, ACCENT)
         });
+        let answer = modal.inner;
         if answer == Some(true) {
             let updates = std::mem::take(&mut self.confirmation);
             self.install(updates);
@@ -471,7 +449,21 @@ impl Drivers {
             problems: vec!["Example: the service did not answer.".into()],
             checked: vec!["Example"],
         });
-        if view == "drivers-confirm"
+        if view == "drivers-confirm-one" {
+            let mut update = update(
+                Kind::Driver,
+                "Example Bluetooth Adapter with a long product name for Example Board X1",
+                ("1.1038", "1.1012"),
+                "Older than the installed driver.",
+                page(),
+            );
+            update.install = Some(Install::Asus {
+                url: "https://example.com".into(),
+                sha256: String::new(),
+            });
+            update.caution = true;
+            self.confirmation = vec![update];
+        } else if view == "drivers-confirm"
             && let Some(report) = &self.report
         {
             self.confirmation = report
@@ -635,12 +627,7 @@ fn updates(
             };
             let clicked = row(ui, (kind, index), action, |ui| {
                 ui.label(RichText::new(&update.title).font(medium(14.0)));
-                let versions = match (update.installed.as_str(), update.offered.as_str()) {
-                    ("", "") => String::new(),
-                    ("", offered) => offered.to_owned(),
-                    (installed, "") => format!("{installed} installed"),
-                    (installed, offered) => format!("{installed} → {offered}"),
-                };
+                let versions = versions(update);
                 if !versions.is_empty() {
                     ui.label(RichText::new(versions).monospace().size(13.0).color(G_MEM));
                 }
@@ -683,6 +670,60 @@ fn updates(
         }
     }
     request
+}
+
+fn versions(update: &Update) -> String {
+    match (update.installed.as_str(), update.offered.as_str()) {
+        ("", "") => String::new(),
+        ("", offered) => offered.to_owned(),
+        (installed, "") => format!("{installed} installed"),
+        (installed, offered) => format!("{installed} → {offered}"),
+    }
+}
+
+/// An update in the confirmation.
+fn chosen(ui: &mut egui::Ui, update: &Update) {
+    ui.add_space(4.0);
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = 3.0;
+        ui.add(egui::Label::new(RichText::new(&update.title).font(medium(14.0))).wrap());
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = 0.0;
+            let versions = versions(update);
+            if !versions.is_empty() {
+                ui.label(RichText::new(versions).monospace().size(12.0).color(G_MEM));
+            }
+            caption(ui, update.origin);
+        });
+        if update.caution && !update.note.is_empty() {
+            let note = RichText::new(&update.note).size(12.0).color(WARNING);
+            ui.add(egui::Label::new(note).wrap());
+        }
+    });
+    ui.add_space(4.0);
+}
+
+/// What the user should know before accepting.
+fn before_installing(ui: &mut egui::Ui, updates: &[Update]) {
+    let asus = updates
+        .iter()
+        .any(|update| matches!(update.install, Some(Install::Asus { .. })));
+    panel(SURFACE, 14).corner_radius(8).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 6.0;
+        ui.label(RichText::new("Save your work first").font(medium(13.0)));
+        let mut notes = vec![
+            "The screen, sound or network can stop for a moment.",
+            "Windows will ask for administrator permission.",
+            "VijiDeck never restarts the computer.",
+        ];
+        if asus {
+            notes.push("ASUS opens its own setup window. Finish the installation there.");
+        }
+        for note in notes {
+            ui.add(egui::Label::new(RichText::new(note).size(13.0).color(TEXT_2)).wrap());
+        }
+    });
 }
 
 struct Action<'a> {
