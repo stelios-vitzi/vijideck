@@ -1,6 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+#[cfg(windows)]
+mod apps;
+#[cfg(windows)]
+mod apps_ui;
 mod background;
 mod cleanup;
 mod cleanup_ui;

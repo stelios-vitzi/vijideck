@@ -62,6 +62,17 @@ The app opens on **Overview**. The numbered navigation rail on the left lists ev
 - If a source does not answer, a warning says so. An empty list then does not mean that everything is up to date.
 - On Linux, package updates come from the lists already on the computer. The copied command refreshes them first where the package manager needs it.
 
+## Apps
+
+**Apps** is available on Windows. It lists the programs registered with Windows on every drive, and the Store apps of your account. Search by name, publisher, version, or folder, show one drive, or sort by size or install date.
+
+- **Uninstall** starts the app's own uninstaller, Windows Installer, or the Store's removal. VijiDeck deletes no files itself.
+- **Repair** is available for Windows Installer packages, setups that support it, and Store apps. Store apps are registered again and keep their data. **Change** opens setups that only offer a general maintenance window. Apps without either show a disabled button.
+- VijiDeck reads the entry again before it starts anything and stops if it changed. While a setup is open, other actions wait; **Stop waiting** leaves the setup running.
+- Some uninstallers continue in a second window. The list updates when you return to VijiDeck.
+- Sizes and dates come from each app's setup and can be missing. A dash under Drive means that Windows does not record the folder.
+- Portable programs that were never installed are not listed, and neither are Windows components.
+
 ## Process groups and mounted volumes
 
 On Windows, Processes groups Explorer and its descendants separately from system and other processes. On Linux and macOS, the first section is **User processes**, based on the owner of the running VijiDeck process; it includes that user's applications and background processes. Processes owned by other accounts appear under **System**, and unavailable ownership appears under **Other**. Name, PID, CPU, Memory, and Status headers toggle sorting within each section. CPU and Memory sort application groups by their displayed totals, and expanded children remain beneath their group. Search preserves process ancestry and ownership classification.

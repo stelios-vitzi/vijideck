@@ -8,6 +8,8 @@ pub(super) enum Tool {
     Overview,
     Computer,
     Drivers,
+    #[cfg(windows)]
+    Apps,
     Logs,
     Processes,
     Profiler,
@@ -18,10 +20,12 @@ pub(super) enum Tool {
 
 impl Tool {
     /// Navigation order of the rail.
-    pub(super) const ALL: [Self; 11] = [
+    pub(super) const ALL: &[Self] = &[
         Self::Overview,
         Self::Computer,
         Self::Drivers,
+        #[cfg(windows)]
+        Self::Apps,
         Self::Ports,
         Self::Processes,
         Self::Profiler,
@@ -40,6 +44,8 @@ impl Tool {
             Self::Overview => "Overview",
             Self::Computer => "Computer",
             Self::Drivers => "Drivers",
+            #[cfg(windows)]
+            Self::Apps => "Apps",
             Self::Logs => "Logs",
             Self::Processes => "Processes",
             Self::Profiler => "Profiler",
@@ -57,6 +63,8 @@ impl Tool {
             Self::Overview => "System overview",
             Self::Computer => "Hardware inventory",
             Self::Drivers => "Driver, BIOS and system updates",
+            #[cfg(windows)]
+            Self::Apps => "Installed apps",
             Self::Logs => "System logs",
             Self::Processes => "Process manager",
             Self::Profiler => "Resource profiler",
@@ -74,6 +82,8 @@ impl Tool {
             Self::Overview => Glyph::Overview,
             Self::Computer => Glyph::Computer,
             Self::Drivers => Glyph::Drivers,
+            #[cfg(windows)]
+            Self::Apps => Glyph::Apps,
             Self::Logs => Glyph::Logs,
             Self::Processes => Glyph::Processes,
             Self::Profiler => Glyph::Profiler,

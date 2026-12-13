@@ -46,6 +46,8 @@ Cleanup visual previews use `VIJIDECK_PREVIEW_VIEW=cleanup`, `cleanup-disks`, `c
 
 Drivers previews use `VIJIDECK_PREVIEW_VIEW=drivers`, `drivers-first`, `drivers-updates`, `drivers-confirm`, or `drivers-installed`. They use synthetic data and never go online. `cargo test print_real_drivers -- --ignored --nocapture` lists this computer's drivers and the updates found online, without installing anything. On Windows, `cargo test downloads_real_packages -- --ignored --nocapture` also downloads the offered ASUS and NVIDIA packages and checks them without starting them. Real installations have no automated test; try them on a computer you can restore.
 
+Apps previews (Windows) use `apps-list` or `apps-confirm` with synthetic data, or `apps` to read this computer. `cargo test uninstalls_a_disposable -- --ignored` registers a temporary entry for the current user and uninstalls it.
+
 The CPU trace needs an administrator terminal on Windows: `cargo test traces_a_pinned -- --ignored` pins a busy thread to one processor and checks that the trace names this process. Without permission, the regular tests check that the helper reports the refusal.
 
 Memory cleanup previews use `cleanup-memory`, `cleanup-memory-confirm`, or `cleanup-memory-empty`. They use synthetic data and never scan or end anything. Two ignored tests work on the real system: `cargo test print_real_scan -- --ignored --nocapture` lists what a scan finds without changing anything, and `cargo test finds_and_ends -- --ignored` starts a disposable orphan and ends it (needs Python on PATH).

@@ -25,6 +25,7 @@ packages or an async runtime.
 | `cpu_owners.rs`, `cpu_owners/` | Busiest process per logical processor: elevated context-switch trace helper on Windows, `/proc` estimate on Linux |
 | `drivers.rs`, `drivers/` / `drivers_ui.rs` | Driver and firmware inventory, platform and vendor update sources, version matching / the Drivers page and its saved list |
 | `drivers/install.rs` | Windows only: checked vendor downloads, and the elevated helper that installs Windows Update packages by identity |
+| `apps.rs` / `apps_ui.rs` | Windows only: registered programs and Store apps, uninstall and repair through their own setup / the Apps page |
 | `elevation.rs` | Starting programs through the Windows shell, with the permission prompt where needed |
 | `processes.rs` | Process inventory, grouping, sorting, and process view |
 | `leftovers.rs`, `leftovers/native.rs` / `memory_ui.rs` | Orphaned process assessment, revalidated tree termination; window and private-memory probes per OS / the Memory page of Cleanup |

@@ -373,6 +373,8 @@ pub enum Glyph {
     Overview,
     Computer,
     Drivers,
+    #[cfg(windows)]
+    Apps,
     Ports,
     Processes,
     Profiler,
@@ -426,6 +428,21 @@ impl Glyph {
                         line(&[(4.5 * side, offset), (7.0 * side, offset)]);
                     }
                 }
+            }
+            #[cfg(windows)]
+            Self::Apps => {
+                // Four tiles, one of them lifted out.
+                for (x, y) in [(-3.7, -3.2), (-3.7, 4.2), (3.7, 4.2)] {
+                    let tile = egui::Rect::from_center_size(at(x, y), Vec2::splat(5.2));
+                    p.rect_stroke(tile, 1.0, s, egui::StrokeKind::Middle);
+                }
+                line(&[
+                    (3.7, -7.4),
+                    (7.4, -3.7),
+                    (3.7, 0.0),
+                    (0.0, -3.7),
+                    (3.7, -7.4),
+                ]);
             }
             Self::Ports => {
                 let nodes = [(0.0, -5.5), (-5.2, 4.2), (5.2, 4.2)];
@@ -505,7 +522,7 @@ impl Glyph {
 pub fn nav_item(ui: &mut egui::Ui, glyph: Glyph, label: &str, selected: bool) -> egui::Response {
     // Short windows tighten rows so every tool and the rail footer fit.
     let height = match ui.ctx().content_rect().height() {
-        ..620.0 => 27.0,
+        ..620.0 => 25.0,
         620.0..660.0 => 30.0,
         _ => 36.0,
     };

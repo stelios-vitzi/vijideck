@@ -33,6 +33,8 @@ pub struct VijiDeck {
     profiler: crate::profiler_ui::Profiler,
     overview: crate::overview::Overview,
     drivers: crate::drivers_ui::Drivers,
+    #[cfg(windows)]
+    apps: crate::apps_ui::Apps,
     cleanup: Option<crate::cleanup_ui::Cleanup>,
     logs: crate::logs_ui::Logs,
     environment: crate::environment::Environment,
@@ -130,6 +132,8 @@ impl VijiDeck {
             profiler: crate::profiler_ui::Profiler::new(cc.egui_ctx.clone()),
             overview: crate::overview::Overview::new(cc.egui_ctx.clone()),
             drivers: Default::default(),
+            #[cfg(windows)]
+            apps: Default::default(),
             cleanup: None,
             logs: crate::logs_ui::Logs::new(),
             environment: crate::environment::Environment::new(),
@@ -190,6 +194,13 @@ impl VijiDeck {
                 ) => {
                     self.active_tool = Tool::Drivers;
                     self.drivers.preview(view);
+                }
+                #[cfg(windows)]
+                Ok(view @ ("apps" | "apps-list" | "apps-confirm")) => {
+                    self.active_tool = Tool::Apps;
+                    if view != "apps" {
+                        self.apps.preview(view == "apps-confirm");
+                    }
                 }
                 Ok("environment") => self.active_tool = Tool::Environment,
                 Ok("docker") => self.active_tool = Tool::Docker,
@@ -298,6 +309,8 @@ impl VijiDeck {
             Tool::Computer => self.overview.computer_preview_ready(),
             Tool::Logs => self.logs.preview_ready(),
             Tool::Services => self.services.preview_ready(),
+            #[cfg(windows)]
+            Tool::Apps => self.apps.preview_ready(),
             _ => true,
         } || self.preview_started.elapsed() > Duration::from_secs(35);
         if !self.preview_requested
@@ -365,7 +378,7 @@ impl VijiDeck {
                 if self.logs_only {
                     let _ = nav_item(ui, Tool::Logs.glyph(), "Logs", true);
                 } else {
-                    for tool in Tool::ALL {
+                    for &tool in Tool::ALL {
                         if nav_item(ui, tool.glyph(), tool.label(), self.active_tool == tool)
                             .on_hover_text(tool.title())
                             .clicked()
@@ -499,6 +512,8 @@ impl eframe::App for VijiDeck {
         self.docker.poll();
         self.services.poll();
         self.drivers.poll();
+        #[cfg(windows)]
+        self.apps.poll();
         self.profiler.poll();
         if let Some(cleanup) = &mut self.cleanup {
             cleanup.poll();
@@ -566,6 +581,8 @@ impl eframe::App for VijiDeck {
             Tool::Logs => self.logs.show(ctx),
             Tool::Computer => self.overview.show_computer(ctx),
             Tool::Drivers => self.drivers.show(ctx),
+            #[cfg(windows)]
+            Tool::Apps => self.apps.show(ctx),
             Tool::Overview => {
                 if let Some(page) = self.overview.show(ctx) {
                     self.active_tool = Tool::Cleanup;

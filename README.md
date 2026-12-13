@@ -6,6 +6,7 @@ A native desktop toolkit for keeping an eye on your machine and managing your de
 
 - **System overview:** CPU and memory usage, storage, network activity, process groups, and a floating monitoring widget. Windows also provides GPU usage, extended hardware inventory, and a tray menu.
 - **Drivers:** List installed drivers and BIOS, and check Windows Update, ASUS, and NVIDIA (or fwupd and the package manager on Linux, Software Update on macOS) for newer versions. On Windows, install Windows Update, ASUS, and NVIDIA offers from the list; BIOS updates only link to the maker.
+- **Apps (Windows):** List the apps installed on all drives, including Store apps, and uninstall or repair them through their own setup.
 - **Ports and processes:** Search TCP/UDP sockets, inspect their owning processes, and terminate a process after confirmation.
 - **Profiler:** Record CPU, memory, and disk I/O over time for a process tree or everything running from a project folder, including its listening ports and Compose containers. Save sessions to compare runs.
 - **Developer environment:** Find installed languages and tools, inspect versions and installation paths, and manage PATH entries and environment variables.
@@ -47,7 +48,7 @@ A desktop session and OpenGL support are required. `cargo build --locked --relea
 
 ## Before changing your system
 
-Cleanup permanently deletes selected files, bypassing Trash/Recycle Bin. Stopping a process affects the entire process. Ending a leftover also ends everything it started, and unsaved work is lost. Driver updates can briefly stop the screen, sound, or network. Removing a container loses its writable data. PATH and environment edits affect future shell or application sessions. Review confirmations and close affected applications first. Read the [user guide](docs/user-guide.md) for safeguards and their limits.
+Cleanup permanently deletes selected files, bypassing Trash/Recycle Bin. Stopping a process affects the entire process. Ending a leftover also ends everything it started, and unsaved work is lost. Driver updates can briefly stop the screen, sound, or network. Uninstalling an app can delete its settings and data. Removing a container loses its writable data. PATH and environment edits affect future shell or application sessions. Review confirmations and close affected applications first. Read the [user guide](docs/user-guide.md) for safeguards and their limits.
 
 ## Documentation and contributions
 
