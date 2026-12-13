@@ -1,4 +1,4 @@
-use crate::ui::*;
+use crate::{cleanup_ui::Page, ui::*};
 use eframe::egui::{self, Color32, RichText, Stroke};
 use std::{
     collections::VecDeque,
@@ -347,9 +347,10 @@ impl Overview {
         self.sample.is_some() && self.hardware.is_some() && self.history.len() >= 2
     }
 
-    /// Draws the overview. Returns `true` when the user asks to free up space.
-    pub fn show(&self, ctx: &egui::Context) -> bool {
+    /// Draws the overview. Returns the Cleanup page the user asks to open.
+    pub fn show(&self, ctx: &egui::Context) -> Option<Page> {
         let mut open_cleanup = false;
+        let mut open_memory = false;
         egui::CentralPanel::default().frame(page_frame(ctx)).show(ctx, |ui| {
             let scroll = egui::ScrollArea::vertical()
                 .id_salt("overview_scroll")
@@ -369,7 +370,7 @@ impl Overview {
                 };
                 self.gauges(ui, s);
                 ui.add_space(40.0);
-                insight(ui, s);
+                open_memory |= insight(ui, s);
                 ui.add_space(36.0);
                 threads(ui, &s.threads);
                 ui.add_space(64.0);
@@ -415,7 +416,11 @@ impl Overview {
                 ui.add_space(40.0);
             }));
         });
-        open_cleanup
+        if open_memory {
+            Some(Page::Memory)
+        } else {
+            open_cleanup.then_some(Page::Disk)
+        }
     }
 
     fn gauges(&self, ui: &mut egui::Ui, s: &Sample) {
@@ -791,7 +796,9 @@ fn spec_row(ui: &mut egui::Ui, first: bool, label: &str, contents: impl FnOnce(&
 
 /// The status sentence under the gauges. Disk pressure lives here rather than
 /// in a gauge of its own.
-fn insight(ui: &mut egui::Ui, s: &Sample) {
+fn insight(ui: &mut egui::Ui, s: &Sample) -> bool {
+    let mut clicked = false;
+    let memory = percent(s.memory, s.total_memory);
     let disks: Vec<_> = s
         .disks
         .iter()
@@ -799,7 +806,7 @@ fn insight(ui: &mut egui::Ui, s: &Sample) {
             percent(d.total.saturating_sub(d.free), d.total).map(|p| (drive_label(&d.mount), p))
         })
         .collect();
-    let segments = insight_segments(Some(s.cpu), percent(s.memory, s.total_memory), &disks);
+    let segments = insight_segments(Some(s.cpu), memory, &disks);
     let mut job = egui::text::LayoutJob::default();
     for (text, emphasis) in &segments {
         job.append(
@@ -829,7 +836,23 @@ fn insight(ui: &mut egui::Ui, s: &Sample) {
         };
         ui.add_space(2.0);
         ui.label(RichText::new(subline).size(14.0).color(MUTED));
+        if memory.is_some_and(|used| used >= HIGH) {
+            ui.add_space(4.0);
+            clicked = cleanup_link(ui, "Free up memory →", "Find leftover processes");
+        }
     });
+    clicked
+}
+
+/// Text link to a Cleanup page. Returns `true` when clicked.
+fn cleanup_link(ui: &mut egui::Ui, text: &str, hint: &str) -> bool {
+    ui.add(
+        egui::Label::new(RichText::new(text).font(medium(13.0)).color(ACCENT))
+            .sense(egui::Sense::click()),
+    )
+    .on_hover_cursor(egui::CursorIcon::PointingHand)
+    .on_hover_text(hint)
+    .clicked()
 }
 
 /// Current usage of every logical processor: a bar with its percentage below.
@@ -889,13 +912,15 @@ fn thread_grid(count: usize, width: f32) -> (usize, f32) {
     (columns, cell.clamp(MIN, MAX))
 }
 
+/// Usage in percent from which the overview calls out a resource.
+const HIGH: f32 = 80.0;
+
 /// Builds the insight sentence as `(text, emphasised)` segments.
 fn insight_segments(
     cpu: Option<f32>,
     memory: Option<f32>,
     disks: &[(String, f32)],
 ) -> Vec<(String, bool)> {
-    const HIGH: f32 = 80.0;
     let mut hot: Vec<(String, f32)> = [("CPU", cpu), ("Memory", memory)]
         .into_iter()
         .filter_map(|(name, value)| value.filter(|v| *v >= HIGH).map(|v| (name.to_owned(), v)))
@@ -941,18 +966,7 @@ fn drives(ui: &mut egui::Ui, s: &Sample) -> bool {
     ui.horizontal(|ui| {
         eyebrow(ui, "Drives");
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let link = ui.add(
-                egui::Label::new(
-                    RichText::new("Free up space →")
-                        .font(medium(13.0))
-                        .color(ACCENT),
-                )
-                .sense(egui::Sense::click()),
-            );
-            if link.hovered() {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
-            clicked = link.on_hover_text("Open disk cleanup").clicked();
+            clicked = cleanup_link(ui, "Free up space →", "Open disk cleanup");
         });
     });
     ui.add_space(12.0);

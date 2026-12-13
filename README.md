@@ -9,6 +9,7 @@ A native desktop toolkit for keeping an eye on your machine and managing your de
 - **Profiler:** Record CPU, memory, and disk I/O over time for a process tree or everything running from a project folder, including its listening ports and Compose containers. Save sessions to compare runs.
 - **Developer environment:** Find installed languages and tools, inspect versions and installation paths, and manage PATH entries and environment variables.
 - **Disk cleanup:** Find recognized development dependencies, caches, and build output, then review selected folders before permanently deleting them.
+- **Memory cleanup:** Find developer processes left running after their terminal or parent program closed, see why each one is listed, and end the ones you select.
 - **Docker:** Browse containers, Compose projects, images, and volumes. Start, stop, or remove containers, follow logs, and open a container shell through your desktop terminal.
 - **System logs:** Browse, filter, and inspect Windows event logs, Linux journals, or macOS unified logs.
 - **Services:** Browse configured Windows services, Linux systemd units, and macOS launchd jobs. Control runtime state and startup behavior with service-specific icon actions.
@@ -45,7 +46,7 @@ A desktop session and OpenGL support are required. `cargo build --locked --relea
 
 ## Before changing your system
 
-Cleanup permanently deletes selected files, bypassing Trash/Recycle Bin. Stopping a process affects the entire process. Removing a container loses its writable data. PATH and environment edits affect future shell or application sessions. Review confirmations and close affected applications first. Read the [user guide](docs/user-guide.md) for safeguards and their limits.
+Cleanup permanently deletes selected files, bypassing Trash/Recycle Bin. Stopping a process affects the entire process. Ending a leftover also ends everything it started, and unsaved work is lost. Removing a container loses its writable data. PATH and environment edits affect future shell or application sessions. Review confirmations and close affected applications first. Read the [user guide](docs/user-guide.md) for safeguards and their limits.
 
 ## Documentation and contributions
 

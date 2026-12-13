@@ -23,6 +23,7 @@ packages or an async runtime.
 | `command.rs` | Bounded capture and deadlines for finite external commands |
 | `overview.rs`, `gpu.rs`, `volumes.rs` | Telemetry, hardware inventory, and shared volume policy |
 | `processes.rs` | Process inventory, grouping, sorting, and process view |
+| `leftovers.rs`, `leftovers/native.rs` / `memory_ui.rs` | Orphaned process assessment, revalidated tree termination; window and private-memory probes per OS / the Memory page of Cleanup |
 | `profiler.rs`, `profiler/sampler.rs` / `profiler_ui.rs` | Session membership, statistics, Docker parsing and storage encoding; one-second sampling worker / picker, charts, members and saved sessions |
 | `environment*.rs`, `profile.rs` | Tool catalog, discovery, provenance and views / persistent settings adapters and serialized profile replacement |
 | `worker.rs` | Finite-job completion, panic reporting and disconnected-channel handling |

@@ -50,7 +50,7 @@ impl Tool {
     pub(super) fn title(self) -> &'static str {
         match self {
             Self::Ports => "Port manager",
-            Self::Cleanup => "Disk cleanup",
+            Self::Cleanup => "Disk and memory cleanup",
             Self::Overview => "System overview",
             Self::Computer => "Hardware inventory",
             Self::Logs => "System logs",

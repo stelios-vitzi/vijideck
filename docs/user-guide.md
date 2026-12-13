@@ -17,7 +17,7 @@ For a widget screenshot, use the existing preview feature with `VIJIDECK_PREVIEW
 The app opens on **Overview**. The numbered navigation rail on the left lists every tool (01 Overview through 08 Logs); its foot shows the host, operating system, uptime, live status, version, and the **Widget** button.
 
 - Three large 270° gauges show total CPU utilization, usable memory in use, and live GPU utilization, with the GPU memory capacity beneath the GPU gauge (hover for the model of the active adapter with the most dedicated memory). Gauges switch to the warning tone at 80% or more. If neither GPU details nor utilization readings are available after inventory completes, only the CPU and memory gauges are shown. A known GPU with unavailable utilization keeps its details and an unavailable reading. CPU is normalized to 0–100% for the entire machine.
-- A status sentence under the gauges summarises the machine and calls out CPU, memory, or the fullest drive when any is at 80% or more. Below it, a row of bars shows the current usage of each CPU thread, as a percentage; on narrow windows or CPUs with many threads it splits into even rows. Under that, **This machine** lists the main hardware and **Drives** shows each mounted volume, with **Free up space →** opening Disk cleanup.
+- A status sentence under the gauges summarises the machine and calls out CPU, memory, or the fullest drive when any is at 80% or more. Below it, a row of bars shows the current usage of each CPU thread, as a percentage; on narrow windows or CPUs with many threads it splits into even rows. Under that, **This machine** lists the main hardware and **Drives** shows each mounted volume, with **Free up space →** opening Disk cleanup. When memory is at 80% or more, **Free up memory →** opens Memory cleanup.
 - On Windows, GPU sampling uses native GPU Engine performance counters, sums process utilization per engine, then shows the busiest engine across graphics adapters. This follows the [busiest-engine approach described by Microsoft](https://devblogs.microsoft.com/directx/gpus-in-the-task-manager/). Sampling runs on the existing background worker and requires supported drivers. Missing or invalid counters show an unavailable state rather than zero usage.
 - Background workers collect real telemetry approximately once per second, with CPU history for up to 60 samples, individual thread usage, uptime, swap, supported temperature sensors, and network receive/send rates. Hover a thread bar for its number and exact utilization.
 - Processor details show the model, physical cores, logical processors, and OS-reported frequency. Mounted volumes show their name, mount point, storage type, filesystem, capacity, and free space.
@@ -65,7 +65,7 @@ Installations are grouped by likely origin: standalone, managed, bundled, or unk
 
 ## Disk cleanup
 
-Choose **Cleanup** in the navigation rail. The opening screen shows mounted disks as square tiles with their names, storage types, capacity bars, and free space. Select a tile to enable **Scan [disk]**. The action stays disabled until you select a disk.
+Choose **Cleanup** in the navigation rail, then the **Disk** tab. The opening screen shows mounted disks as square tiles with their names, storage types, capacity bars, and free space. Select a tile to enable **Scan [disk]**. The action stays disabled until you select a disk.
 
 - Scanning runs off the UI thread and streams results as individual folders finish measuring. The elapsed counter includes hundredths of a second and stops when scanning finishes. Live counters show directories checked, files measured, complete matches, and recognized file bytes. **Stop scan** keeps completed results; incomplete measurements are discarded. No percentage or ETA is estimated without knowing the total work.
 - Detects Cargo `target` (beside `Cargo.toml`), Maven `target` (beside `pom.xml`), .NET `bin`/`obj` (beside a project file), Node.js `node_modules`, Next.js `.next`, Nuxt `.nuxt`/`.output`, SvelteKit `.svelte-kit`, Parcel `.parcel-cache`, Turborepo `.turbo`, Gradle `.gradle`/`build`, CMake `build` (with project and cache markers), and Python `__pycache__`, `.pytest_cache`, `.mypy_cache`, and `.ruff_cache`. Node folders require a sibling `package.json`; Gradle folders require a sibling build script.
@@ -75,6 +75,19 @@ Choose **Cleanup** in the navigation rail. The opening screen shows mounted disk
 - Before deleting, the backend checks the root boundary, ancestors, and a fresh inventory against the scanned file types, lengths, and modification/creation timestamps. Changed contents are rejected. Files are removed individually, followed by empty directories; no recursive delete command is used. Locked files or changes during deletion can leave partial results, which are reported. Rescan after any deletion attempt.
 
 Detection is limited to recognized development artifacts; this is not a general browser, operating-system, or arbitrary `cache`/`build`/`dist` folder cleaner. Sizes are logical bytes, not allocated disk space: compression, sparse files, and hard links mean actual space recovered can differ. Checks reduce accidental deletion but are not an OS-level security boundary against concurrent adversarial filesystem changes; file contents are not hashed. The app does not elevate permissions or automatically delete anything.
+
+### Memory cleanup
+
+The **Memory** tab finds developer processes that kept running after the program or terminal that started them closed, such as a dev server whose terminal is gone. The system already frees the memory of a process that exits, and cached memory is available to other programs, so VijiDeck does not offer to "clear" either.
+
+- A scan starts when the tab is first opened and takes a few seconds. It only reads. It covers language runtimes (Node.js, Bun, Deno, Python, Ruby, PHP, Java, .NET), common build tools, and programs built inside a project folder.
+- **Likely leftovers** are idle, have no window, use no network, and have run for at least 10 minutes. They are selected for you. **Check first** lists processes with a sign that they may still be in use, such as an open port or a hidden window. These are never selected for you, and each one says why.
+- Normal apps, processes with a window, open terminals, services, other users' processes, and whatever started VijiDeck are never listed. The number of programs left out is shown below the results.
+- Sizes are private memory, which is what ending the process frees, so they can differ from the Processes view.
+- **Review selected** lists every process that would end. After you confirm, everything is scanned again. A leftover that started a new process or shows a new sign of use is left running. Linux and macOS first ask the process to stop and force it after three seconds. Windows ends it directly. The result counts only processes confirmed to have exited.
+- **Ignore** hides a program and script from now on; **Restore ignored** brings all of them back. The ignore list stores program and script paths in the local database, never other command arguments.
+
+A program without a window can still be in use by something VijiDeck cannot see, for example a helper talking to an editor through a pipe. Check the list before confirming. On Linux, any process that loaded a display library counts as having a window, because Wayland does not reveal window owners.
 
 ### Scan performance
 

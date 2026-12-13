@@ -48,7 +48,17 @@ fn disks() -> Vec<Disk> {
     disks
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    Disk,
+    Memory,
+}
+
 pub struct Cleanup {
+    page: Page,
+    memory: crate::memory_ui::Memory,
+    /// Whether the last disk was restored, which starts a disk scan.
+    restored: bool,
     disks: Vec<Disk>,
     choosing: bool,
     selected_disk: Option<PathBuf>,
@@ -86,6 +96,9 @@ impl Cleanup {
         let disks = disks();
         let (tx, rx) = mpsc::channel();
         Self {
+            page: Page::Disk,
+            memory: Default::default(),
+            restored: false,
             disks,
             choosing: true,
             selected_disk: None,
@@ -118,7 +131,10 @@ impl Cleanup {
             needs_rescan: false,
         }
     }
-    pub fn restore_and_sync(&mut self, ctx: &egui::Context) {
+    pub fn open(&mut self, page: Page) {
+        self.page = page;
+    }
+    fn restore_and_sync(&mut self, ctx: &egui::Context) {
         let root = crate::storage::Storage::open()
             .ok()
             .and_then(|s| s.load_cache("cleanup").ok().flatten())
@@ -243,6 +259,7 @@ impl Cleanup {
         }));
     }
     pub fn poll(&mut self) {
+        self.memory.poll();
         // Bound frame work when many small candidates arrive together.
         let started = Instant::now();
         while started.elapsed() < Duration::from_millis(5) {
@@ -348,6 +365,23 @@ impl Cleanup {
         egui::CentralPanel::default()
             .frame(crate::ui::canvas(22))
             .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    for (page, label) in [(Page::Disk, "Disk"), (Page::Memory, "Memory")] {
+                        if tab(ui, self.page == page, label).clicked() {
+                            self.page = page;
+                        }
+                    }
+                });
+                ui.add_space(8.0);
+                if self.page == Page::Memory {
+                    self.memory.show(ui);
+                    return;
+                }
+                if !self.restored {
+                    self.restored = true;
+                    self.restore_and_sync(ctx);
+                }
                 if self.choosing {
                     ui.horizontal(|ui| {
                         ui.heading("Disk cleanup");
@@ -379,6 +413,9 @@ impl Cleanup {
                 self.rebuild_rows();
                 self.results(ui);
             });
+        if self.page == Page::Memory {
+            return;
+        }
         if self.details_open {
             self.scan_details(ctx);
         }
@@ -1534,6 +1571,12 @@ impl Cleanup {
     #[cfg(feature = "ui-preview")]
     pub fn preview(&mut self) {
         let mode = std::env::var("VIJIDECK_PREVIEW_VIEW").unwrap_or_default();
+        self.restored = true;
+        if mode.starts_with("cleanup-memory") {
+            self.page = Page::Memory;
+            self.memory.preview(&mode);
+            return;
+        }
         if mode == "cleanup-disks" {
             return;
         }
@@ -1609,7 +1652,13 @@ fn display(path: &Path) -> String {
         path.strip_prefix(r"\\?\").unwrap_or(&path).to_owned()
     }
 }
-fn summary_metric(ui: &mut egui::Ui, width: f32, label: &str, value: &str, color: egui::Color32) {
+pub(crate) fn summary_metric(
+    ui: &mut egui::Ui,
+    width: f32,
+    label: &str,
+    value: &str,
+    color: egui::Color32,
+) {
     let compact = ui.ctx().content_rect().height() < 650.0;
     ui.allocate_ui_with_layout(
         egui::vec2(width, if compact { 45.0 } else { 58.0 }),
@@ -1698,7 +1747,7 @@ fn fixed_cell(
         add(cell);
     });
 }
-fn number(n: usize) -> String {
+pub(crate) fn number(n: usize) -> String {
     let s = n.to_string();
     let len = s.len();
     s.chars()
@@ -1745,7 +1794,7 @@ fn date(t: Option<SystemTime>) -> String {
     })
     .unwrap_or_else(|| "Unavailable".into())
 }
-fn bytes(v: u64) -> String {
+pub(crate) fn bytes(v: u64) -> String {
     for (unit, divisor) in [
         ("TiB", 1u64 << 40),
         ("GiB", 1 << 30),

@@ -205,8 +205,15 @@ impl VijiDeck {
                 Ok("sockets") => self.inspector_tab = 2,
                 Ok("empty") => self.selected = None,
                 Ok(
-                    "cleanup" | "cleanup-confirm" | "cleanup-disks" | "cleanup-scanning"
-                    | "cleanup-filters" | "cleanup-details",
+                    "cleanup"
+                    | "cleanup-confirm"
+                    | "cleanup-disks"
+                    | "cleanup-scanning"
+                    | "cleanup-filters"
+                    | "cleanup-details"
+                    | "cleanup-memory"
+                    | "cleanup-memory-confirm"
+                    | "cleanup-memory-empty",
                 ) => {
                     self.active_tool = Tool::Cleanup;
                     self.cleanup
@@ -548,17 +555,17 @@ impl eframe::App for VijiDeck {
             Tool::Logs => self.logs.show(ctx),
             Tool::Computer => self.overview.show_computer(ctx),
             Tool::Overview => {
-                if self.overview.show(ctx) {
+                if let Some(page) = self.overview.show(ctx) {
                     self.active_tool = Tool::Cleanup;
+                    self.cleanup
+                        .get_or_insert_with(crate::cleanup_ui::Cleanup::new)
+                        .open(page);
                 }
             }
             Tool::Cleanup => {
-                let cleanup = self.cleanup.get_or_insert_with(|| {
-                    let mut cleanup = crate::cleanup_ui::Cleanup::new();
-                    cleanup.restore_and_sync(ctx);
-                    cleanup
-                });
-                cleanup.show(ctx);
+                self.cleanup
+                    .get_or_insert_with(crate::cleanup_ui::Cleanup::new)
+                    .show(ctx);
             }
             Tool::Ports => self.show_ports(ctx),
         }
