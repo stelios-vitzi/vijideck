@@ -1,6 +1,12 @@
 //! Port-manager rendering and confirmation UI, owned by the application shell.
 use super::*;
+use crate::app_icons;
 use egui_extras::{Column, TableBuilder};
+
+fn process_icon(ui: &mut egui::Ui, process: Option<&ports::Process>, size: f32) {
+    let (file, name) = process.map_or(("", ""), |p| (p.executable.as_str(), p.name.as_str()));
+    app_icons::show(ui, file, name, size);
+}
 
 impl VijiDeck {
     pub(super) fn show_ports(&mut self, ctx: &egui::Context) {
@@ -73,22 +79,25 @@ impl VijiDeck {
         port_heading(ui, key.local.port(), key.protocol, &port.state, compact);
         ui.add_space(if compact { 10.0 } else { 16.0 });
         let process = key.pid.and_then(|id| self.snapshot.processes.get(&id));
-        ui.add(
-            egui::Label::new(
-                RichText::new(
-                    process
-                        .map(|p| p.name.as_str())
-                        .unwrap_or("Unknown process"),
+        ui.horizontal(|ui| {
+            process_icon(ui, process, app_icons::LARGE);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(
+                        process
+                            .map(|p| p.name.as_str())
+                            .unwrap_or("Unknown process"),
+                    )
+                    .size(20.0),
                 )
-                .size(20.0),
+                .truncate(),
             )
-            .truncate(),
-        )
-        .on_hover_text(
-            process
-                .map(|p| p.name.as_str())
-                .unwrap_or("Process details unavailable"),
-        );
+            .on_hover_text(
+                process
+                    .map(|p| p.name.as_str())
+                    .unwrap_or("Process details unavailable"),
+            );
+        });
         ui.horizontal(|ui| {
             dot(
                 ui,
@@ -532,6 +541,7 @@ impl VijiDeck {
                     });
                     row.col(|ui| {
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            process_icon(ui, process, app_icons::SMALL);
                             ui.add(
                                 egui::Label::new(
                                     RichText::new(

@@ -343,6 +343,7 @@ impl VijiDeck {
         if !self.preview_requested
             && ready
             && self.preview_started.elapsed() > Duration::from_millis(700)
+            && crate::app_icons::settled(ctx)
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
             self.preview_requested = true;

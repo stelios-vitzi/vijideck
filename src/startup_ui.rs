@@ -1,5 +1,6 @@
 //! The Startup apps tab of Processes: what starts at sign-in, with a switch for each.
 use crate::{
+    app_icons,
     processes::{Page, folder_button, page_tabs},
     startup::{self, Entry, Inventory},
     ui::*,
@@ -259,6 +260,8 @@ fn table(ui: &mut egui::Ui, rows: &[&Entry], idle: bool) -> Option<Request> {
             body.rows(48.0, rows.len(), |mut row| {
                 let entry = rows[row.index()];
                 row.col(|ui| {
+                    app_icons::show(ui, &entry.icon, &entry.name, app_icons::LARGE);
+                    ui.add_space(4.0);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
                         ui.add_space(6.0);

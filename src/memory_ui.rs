@@ -1,5 +1,6 @@
 //! Memory page of Cleanup: reviews leftover processes before ending them.
 use crate::{
+    app_icons,
     cleanup_ui::{bytes, number, summary_metric},
     leftovers::{self, Finding, Outcome, Scan},
     ui::*,
@@ -371,6 +372,7 @@ impl Memory {
                         self.selected.remove(&id);
                     }
                 }
+                app_icons::program(ui, finding.exe.as_deref(), &finding.name, app_icons::LARGE);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
                         .add_enabled(
@@ -487,6 +489,8 @@ impl Memory {
                         panel(SURFACE, 10).show(ui, |ui| {
                             ui.set_min_width(ui.available_width());
                             ui.horizontal(|ui| {
+                                let file = finding.exe.as_deref();
+                                app_icons::program(ui, file, &finding.name, app_icons::SMALL);
                                 ui.label(RichText::new(&finding.name).strong());
                                 ui.label(RichText::new(bytes(finding.memory())).color(MUTED));
                             });
@@ -547,6 +551,7 @@ impl Memory {
                        reasons: &[&str],
                        cautions: Vec<Caution>| Finding {
             name: name.into(),
+            exe: None,
             project: project.map(|name| std::path::PathBuf::from(format!("/work/{name}"))),
             members: members
                 .iter()
@@ -649,6 +654,7 @@ mod tests {
     fn finding(pid: u32, cautions: Vec<Caution>) -> Finding {
         Finding {
             name: format!("node {pid}"),
+            exe: None,
             project: None,
             members: vec![Member {
                 pid,

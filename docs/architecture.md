@@ -26,6 +26,7 @@ packages or an async runtime.
 | `drivers.rs`, `drivers/` / `drivers_ui.rs` | Driver and firmware inventory, platform and vendor update sources, version matching / the Drivers page and its saved list |
 | `drivers/install.rs` | Windows only: checked vendor downloads, and the elevated helper that installs Windows Update packages by identity |
 | `apps.rs` / `apps_ui.rs` | Windows only: registered programs and Store apps, uninstall and repair through their own setup / the Apps page |
+| `app_icons.rs` | Icons of programs and Store apps for all lists: one background loader and a bounded cache, with a letter as fallback and on Linux and macOS |
 | `elevation.rs` | Starting programs through the Windows shell, with the permission prompt where needed |
 | `processes.rs` | Process inventory, grouping, sorting, and process view |
 | `leftovers.rs`, `leftovers/native.rs` / `memory_ui.rs` | Orphaned process assessment, revalidated tree termination; window and private-memory probes per OS / the Memory page of Cleanup |

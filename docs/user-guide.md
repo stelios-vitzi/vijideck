@@ -66,6 +66,8 @@ The app opens on **Overview**. The numbered navigation rail on the left lists ev
 
 **Apps** is available on Windows. It lists the programs registered with Windows on every drive, and the Store apps of your account. Search by name, publisher, version, or folder, show one drive, or sort by size or install date.
 
+On Windows, **Apps**, **Startup apps**, **Processes**, **Ports**, **Profiler**, and the **Memory** page of Cleanup show each app's icon. A letter stands in for apps that provide none or whose file is protected. Linux and macOS always show the letter.
+
 - **Uninstall** starts the app's own uninstaller, Windows Installer, or the Store's removal. VijiDeck deletes no files itself.
 - **Repair** is available for Windows Installer packages, setups that support it, and Store apps. Store apps are registered again and keep their data. **Change** opens setups that only offer a general maintenance window. Apps without either show a disabled button.
 - VijiDeck reads the entry again before it starts anything and stops if it changed. While a setup is open, other actions wait; **Stop waiting** leaves the setup running.

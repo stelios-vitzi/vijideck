@@ -1,6 +1,7 @@
 //! Profiler view: target picker, live time series, session members, and saved
 //! sessions. Sampling runs in `profiler::sampler`; storage runs in finite jobs.
 use crate::{
+    app_icons,
     profiler::{
         Sample, Saved, Session, Target,
         sampler::{self, Candidates, Command, Docker, Event, Request, Tick},
@@ -549,6 +550,7 @@ impl Profiler {
                 body.rows(34.0, rows.len(), |mut row| {
                     let p = rows[row.index()];
                     row.col(|ui| {
+                        app_icons::program(ui, p.exe.as_deref(), &p.name, app_icons::SMALL);
                         ui.add(egui::Label::new(&p.name).truncate()).on_hover_text(
                             p.exe.as_ref().map_or_else(
                                 || "Executable path unavailable".into(),
@@ -966,6 +968,7 @@ impl Profiler {
                     body.rows(32.0, members.len(), |mut row| {
                         let m = members[row.index()];
                         row.col(|ui| {
+                            app_icons::program(ui, m.exe.as_deref(), &m.name, app_icons::SMALL);
                             ui.add(egui::Label::new(&m.name).truncate())
                                 .on_hover_text(format!(
                                     "Disk read {} · write {}",
@@ -1204,6 +1207,7 @@ impl Profiler {
         let member = |pid, name: &str, reason, cpu, memory: f64| Member {
             pid,
             name: name.into(),
+            exe: None,
             reason,
             cpu,
             memory: (memory * MIB) as u64,

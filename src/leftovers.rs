@@ -130,6 +130,8 @@ pub struct Member {
 #[derive(Clone, Debug)]
 pub struct Finding {
     pub name: String,
+    /// The program that `name` refers to.
+    pub exe: Option<PathBuf>,
     pub project: Option<PathBuf>,
     /// The root process comes first, then its descendants in start order.
     pub members: Vec<Member>,
@@ -586,6 +588,7 @@ fn describe(
             Some(script) => format!("{tool} · {}", script_label(script)),
             None => tool.clone(),
         },
+        exe: main.exe.clone(),
         project: folder.and_then(|folder| (probes.project)(folder)),
         members: tree
             .iter()

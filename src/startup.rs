@@ -106,6 +106,8 @@ pub struct Entry {
     pub command: String,
     /// The program's file, when it could be told from the command.
     pub file: String,
+    /// Where Windows finds its icon, or empty. See `app_icons`.
+    pub icon: String,
     pub missing: bool,
     pub enabled: bool,
     /// Set by an administrator's policy.
@@ -136,6 +138,7 @@ impl Entry {
             publisher: "Example publisher".into(),
             command: format!(r#""C:\Apps\{name}.exe" --background"#),
             file: format!(r"C:\Apps\{name}.exe"),
+            icon: String::new(),
             missing: false,
             enabled,
             locked: false,
@@ -166,7 +169,7 @@ function Find-Program($command) {
     if ($command -match '^\s*([A-Za-z]:\\.+?\.(exe|com|bat|cmd))(\s|$)') { return $matches[1] }
     return ''
 }
-function New-Entry($source, $id, $name, $command, $file, $switch) {
+function New-Entry($source, $id, $name, $command, $file, $icon, $switch) {
     $description = ''; $publisher = ''; $missing = $false
     if ($file -match '^[A-Za-z]:\\') {
         try {
@@ -177,7 +180,7 @@ function New-Entry($source, $id, $name, $command, $file, $switch) {
         } catch { }
     }
     [PSCustomObject]@{
-        source = $source; id = $id; name = $name; command = $command; file = $file
+        source = $source; id = $id; name = $name; command = $command; file = $file; icon = $icon
         description = $description; publisher = $publisher; missing = $missing; state = $switch
     }
 }
@@ -197,7 +200,8 @@ foreach ($run in @(
     foreach ($id in $key.GetValueNames()) {
         $command = [Environment]::ExpandEnvironmentVariables([string]$key.GetValue($id))
         if (!$id -or !$command.Trim()) { continue }
-        $entries += New-Entry $run[0] $id $id $command (Find-Program $command) (Read-Switch $switches $id)
+        $file = Find-Program $command
+        $entries += New-Entry $run[0] $id $id $command $file $file (Read-Switch $switches $id)
     }
 }
 $shell = New-Object -ComObject WScript.Shell
@@ -216,16 +220,22 @@ foreach ($folder in @(
                 if ($link.TargetPath) { $file = $link.TargetPath; $command = ('"{0}" {1}' -f $file, $link.Arguments).Trim() }
             } catch { }
         }
-        $entries += New-Entry $folder[0] $item.Name $item.BaseName $command $file (Read-Switch $switches $item.Name)
+        $entries += New-Entry $folder[0] $item.Name $item.BaseName $command $file $item.FullName (Read-Switch $switches $item.Name)
     }
 }
 $problem = ''
 try {
+    $start = @(Get-StartApps)
+    # Run entries often name an updater, which lacks the icon of its app.
+    foreach ($item in $entries) {
+        $match = @($start | Where-Object { $_.Name -eq $item.name })
+        if ($match -and $item.source -like '*-run*') { $item.icon = 'shell:AppsFolder\' + $match[0].AppID }
+    }
     # Packages only carry resource names; the Start menu has the readable ones.
-    $names = @{}
-    foreach ($entry in Get-StartApps) {
+    $names = @{}; $ids = @{}
+    foreach ($entry in $start) {
         $family = ($entry.AppID -split '!')[0]
-        if ($entry.AppID.Contains('!') -and !$names.ContainsKey($family)) { $names[$family] = $entry.Name }
+        if ($entry.AppID.Contains('!') -and !$names.ContainsKey($family)) { $names[$family] = $entry.Name; $ids[$family] = $entry.AppID }
     }
     $root = 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData'
     foreach ($package in Get-AppxPackage) {
@@ -239,6 +249,7 @@ try {
                 source = 'store'; id = $family + '\' + $task.PSChildName; name = $name
                 command = [string]$package.InstallLocation; file = ''; description = $task.PSChildName
                 publisher = ''; missing = $false; state = [int]$task.GetValue('State')
+                icon = $(if ($ids.ContainsKey($family)) { 'shell:AppsFolder\' + $ids[$family] } else { '' })
             }
         }
     }
@@ -304,6 +315,7 @@ fn entry(row: &Value) -> Option<Entry> {
         publisher: text("publisher").trim().into(),
         command: text("command"),
         file: text("file"),
+        icon: text("icon"),
         missing: row["missing"] == true,
         enabled,
         locked,

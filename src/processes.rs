@@ -1,8 +1,7 @@
-use crate::ui::*;
+use crate::{app_icons, ui::*};
 use eframe::egui::{self, RichText};
 use egui_extras::{Column, TableBuilder};
 use std::{
-    collections::VecDeque,
     path::PathBuf,
     sync::mpsc,
     time::{Duration, Instant},
@@ -48,7 +47,6 @@ struct Process {
     cpu: f32,
     memory: u64,
     status: String,
-    icon: Option<egui::TextureHandle>,
 }
 enum ProcessRow<'a> {
     Section(&'static str),
@@ -56,7 +54,7 @@ enum ProcessRow<'a> {
         name: String,
         pid: u32,
         count: usize,
-        icon: Option<egui::TextureHandle>,
+        exe: Option<PathBuf>,
         cpu: f32,
         memory: u64,
     },
@@ -100,13 +98,10 @@ impl Processes {
         let (tx, commands) = mpsc::channel();
         let (events, rx) = mpsc::channel();
         std::thread::spawn(move || {
-            let mut icons = std::collections::HashMap::new();
-            let mut icon_order = VecDeque::new();
             let mut system = System::new();
             while let Ok(command) = commands.recv() {
                 let event = match command {
                     Command::Scan => {
-                        let mut icons_loaded = 0;
                         system.refresh_processes_specifics(
                             ProcessesToUpdate::All,
                             true,
@@ -124,30 +119,6 @@ impl Processes {
                                 .processes()
                                 .iter()
                                 .map(|(pid, p)| Process {
-                                    icon: p.exe().and_then(|path| {
-                                        let path = path.to_owned();
-                                        if !icons.contains_key(&path) {
-                                            if icons_loaded >= 128 {
-                                                return None;
-                                            }
-                                            let icon = executable_icon(&path).map(|image| {
-                                                ctx.load_texture(
-                                                    path.to_string_lossy(),
-                                                    image,
-                                                    egui::TextureOptions::LINEAR,
-                                                )
-                                            });
-                                            icons.insert(path.clone(), icon);
-                                            icon_order.push_back(path.clone());
-                                            icons_loaded += 1;
-                                            if icon_order.len() > 128
-                                                && let Some(expired) = icon_order.pop_front()
-                                            {
-                                                icons.remove(&expired);
-                                            }
-                                        }
-                                        icons.get(&path).cloned().flatten()
-                                    }),
                                     pid: pid.as_u32(),
                                     parent: p.parent().map(|parent| parent.as_u32()),
                                     same_user: current_user
@@ -261,7 +232,7 @@ impl Processes {
                             row.col(|ui| { ui.label(RichText::new(*section).strong().color(ACCENT)); });
                             for _ in 0..5 { row.col(|_| {}); }
                         }
-                        ProcessRow::AppGroup { name, pid, count, icon, cpu, memory } => {
+                        ProcessRow::AppGroup { name, pid, count, exe, cpu, memory } => {
                             let expanded = self.expanded.contains(pid);
                             row.col(|ui| {
                                 let (r, response) = ui.allocate_exact_size(egui::vec2(14.0, 20.0), egui::Sense::click());
@@ -269,8 +240,7 @@ impl Processes {
                                 let points = if expanded { vec![c + egui::vec2(-3.5, -2.0), c + egui::vec2(3.5, -2.0), c + egui::vec2(0.0, 2.5)] } else { vec![c + egui::vec2(-2.0, -3.5), c + egui::vec2(-2.0, 3.5), c + egui::vec2(2.5, 0.0)] };
                                 ui.painter().add(egui::Shape::convex_polygon(points, if response.hovered() { ACCENT } else { MUTED }, egui::Stroke::NONE));
                                 if response.clicked() && !self.expanded.remove(pid) { self.expanded.insert(*pid); }
-                                if let Some(icon) = icon { ui.add(egui::Image::new(icon).fit_to_exact_size(egui::vec2(20.0, 20.0))); }
-                                else { let (r, _) = ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::hover()); ui.painter().circle_filled(r.center(), 4.0, MUTED); }
+                                app_icons::program(ui, exe.as_deref(), name, app_icons::SMALL);
                                 ui.label(RichText::new(format!("{name} ({count})")).strong());
                             });
                             row.col(|_| {});
@@ -282,8 +252,7 @@ impl Processes {
                         let p = *p;
                         row.col(|ui| {
                             ui.allocate_exact_size(egui::vec2(14.0, 1.0), egui::Sense::hover());
-                            if let Some(icon) = &p.icon { ui.add(egui::Image::new(icon).fit_to_exact_size(egui::vec2(20.0, 20.0))); }
-                            else { let (r, _) = ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::hover()); ui.painter().circle_filled(r.center(), 4.0, MUTED); }
+                            app_icons::program(ui, p.exe.as_deref(), &p.name, app_icons::SMALL);
                             ui.label(&p.name).on_hover_text(p.exe.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "Executable path unavailable".into()));
                         });
                         row.col(|ui| { ui.label(p.pid.to_string()); });
@@ -305,7 +274,10 @@ impl Processes {
         if let Some(p) = self.confirmation.clone() {
             egui::Modal::new(egui::Id::new("end_process")).show(ctx, |ui| {
                 ui.heading("End process?");
-                ui.label(format!("{} (PID {})", p.name, p.pid));
+                ui.horizontal(|ui| {
+                    app_icons::program(ui, p.exe.as_deref(), &p.name, app_icons::SMALL);
+                    ui.label(format!("{} (PID {})", p.name, p.pid));
+                });
                 ui.label("This forcibly stops the process. Unsaved work may be lost.");
                 ui.horizontal(|ui| {
                     if ui.button("Cancel").clicked() {
@@ -474,7 +446,7 @@ fn sorted_process_rows_for_platform<'a>(
                 name: first.name.clone(),
                 pid: first.pid,
                 count: instances.len(),
-                icon: instances.iter().find_map(|p| p.icon.clone()),
+                exe: instances.iter().find_map(|p| p.exe.clone()),
                 cpu: instances.iter().map(|p| p.cpu).sum(),
                 memory: instances.iter().map(|p| p.memory).sum(),
             }
@@ -622,78 +594,6 @@ fn open_folder(path: &std::path::Path) -> Result<String, String> {
     Ok(format!("Opened {}", path.display()))
 }
 
-#[cfg(not(windows))]
-fn executable_icon(_: &std::path::Path) -> Option<egui::ColorImage> {
-    None
-}
-
-#[cfg(windows)]
-fn executable_icon(path: &std::path::Path) -> Option<egui::ColorImage> {
-    use std::{
-        mem::{size_of, zeroed},
-        os::windows::ffi::OsStrExt,
-        ptr::null_mut,
-    };
-    use windows_sys::Win32::{
-        Graphics::Gdi::*,
-        UI::{Shell::*, WindowsAndMessaging::*},
-    };
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-    // SAFETY: All pointers refer to initialized buffers; each acquired native resource
-    // is released before returning, and pixels are copied while the bitmap is live.
-    unsafe {
-        let mut info: SHFILEINFOW = zeroed();
-        if SHGetFileInfoW(
-            wide.as_ptr(),
-            0,
-            &mut info,
-            size_of::<SHFILEINFOW>() as u32,
-            SHGFI_ICON | SHGFI_SMALLICON,
-        ) == 0
-            || info.hIcon.is_null()
-        {
-            return None;
-        }
-        let dc = CreateCompatibleDC(null_mut());
-        if dc.is_null() {
-            DestroyIcon(info.hIcon);
-            return None;
-        }
-        let mut bmi: BITMAPINFO = zeroed();
-        bmi.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
-        bmi.bmiHeader.biWidth = 32;
-        bmi.bmiHeader.biHeight = -32;
-        bmi.bmiHeader.biPlanes = 1;
-        bmi.bmiHeader.biBitCount = 32;
-        bmi.bmiHeader.biCompression = BI_RGB;
-        let mut bits = null_mut();
-        let bitmap = CreateDIBSection(dc, &bmi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
-        if bitmap.is_null() {
-            DeleteDC(dc);
-            DestroyIcon(info.hIcon);
-            return None;
-        }
-        let old = SelectObject(dc, bitmap);
-        // Render on the opaque row background so legacy mask-only icons also display correctly.
-        let pixels = std::slice::from_raw_parts_mut(bits.cast::<u8>(), 32 * 32 * 4);
-        for pixel in pixels.as_chunks_mut::<4>().0 {
-            pixel.copy_from_slice(&[18, 13, 8, 255]);
-        }
-        let drawn = DrawIconEx(dc, 0, 0, info.hIcon, 32, 32, 0, null_mut(), DI_NORMAL);
-        GdiFlush();
-        let pixels = std::slice::from_raw_parts(bits.cast::<u8>(), 32 * 32 * 4);
-        let mut rgba = Vec::with_capacity(pixels.len());
-        for pixel in pixels.as_chunks::<4>().0 {
-            rgba.extend_from_slice(&[pixel[2], pixel[1], pixel[0], 255]);
-        }
-        SelectObject(dc, old);
-        DeleteObject(bitmap);
-        DeleteDC(dc);
-        DestroyIcon(info.hIcon);
-        (drawn != 0).then(|| egui::ColorImage::from_rgba_unmultiplied([32, 32], &rgba))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -710,7 +610,6 @@ mod tests {
             cpu,
             memory,
             status: "Running".into(),
-            icon: None,
         }
     }
 
@@ -727,6 +626,7 @@ mod tests {
     #[test]
     fn clicking_headers_changes_sort_and_toggles_direction() {
         let ctx = egui::Context::default();
+        theme(&ctx);
         let (tx, _commands) = mpsc::channel();
         let (_events, rx) = mpsc::channel();
         let mut view = Processes {

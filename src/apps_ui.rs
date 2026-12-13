@@ -1,5 +1,6 @@
 //! The Apps page: installed apps on every drive, with uninstall and repair.
 use crate::{
+    app_icons,
     apps::{self, Action, App, Finished, Inventory},
     ui::*,
     worker,
@@ -227,7 +228,12 @@ impl Apps {
         let mut answer = None;
         let modal = egui::Modal::new(egui::Id::new("apps_confirm")).show(ctx, |ui| {
             ui.set_width(420.0);
-            ui.label(RichText::new(format!("{} {}?", action.label(), app.name)).size(22.0));
+            ui.horizontal(|ui| {
+                app_icons::show(ui, &app.icon, &app.name, 32.0);
+                ui.add_space(4.0);
+                let title = format!("{} {}?", action.label(), app.name);
+                ui.add(egui::Label::new(RichText::new(title).size(22.0)).wrap());
+            });
             ui.add_space(8.0);
             if !app.location.is_empty() {
                 field(ui, "FOLDER", &app.location);
@@ -360,6 +366,8 @@ fn table(ui: &mut egui::Ui, rows: &[&App], idle: bool) -> Option<(App, Action)> 
             body.rows(48.0, rows.len(), |mut row| {
                 let app = rows[row.index()];
                 row.col(|ui| {
+                    app_icons::show(ui, &app.icon, &app.name, app_icons::LARGE);
+                    ui.add_space(4.0);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
                         ui.add_space(6.0);

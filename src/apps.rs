@@ -53,6 +53,8 @@ pub struct App {
     pub size: Option<u64>,
     pub location: String,
     pub drive: Option<char>,
+    /// Where Windows finds its icon, or empty. See `app_icons`.
+    pub icon: String,
     pub store: bool,
     uninstall: Option<Task>,
     repair: Option<(Action, Task)>,
@@ -87,6 +89,7 @@ impl App {
             size: Some(size),
             location: format!(r"{drive}:\Apps\{name}"),
             drive: Some(drive),
+            icon: String::new(),
             store: false,
             uninstall: Some(Task::Store),
             repair: repair.map(|action| (action, Task::Store)),
@@ -117,19 +120,34 @@ $roots = [ordered]@{
     machine32 = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'
     user = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'
 }
+# Windows Installer keeps icons under the product code with its digits reordered.
+function Get-ProductIcon($code) {
+    $hex = $code -replace '[{}-]'
+    if ($hex.Length -ne 32) { return '' }
+    $order = @(7,6,5,4,3,2,1,0,11,10,9,8,15,14,13,12) + @(8..15 | ForEach-Object { 2 * $_ + 1; 2 * $_ })
+    $packed = -join ($order | ForEach-Object { $hex[$_] })
+    foreach ($root in 'HKLM:\SOFTWARE\Classes\Installer\Products', 'HKCU:\SOFTWARE\Microsoft\Installer\Products') {
+        $key = Get-Item -LiteralPath "$root\$packed" -ErrorAction SilentlyContinue
+        if ($key -and $key.GetValue('ProductIcon')) { return [string]$key.GetValue('ProductIcon') }
+    }
+    return ''
+}
 $programs = @(foreach ($root in $roots.Keys) {
     foreach ($key in @(Get-ChildItem -LiteralPath $roots[$root] -ErrorAction SilentlyContinue)) {
         $value = { param($name) try { [string]$key.GetValue($name) } catch { '' } }
         $name = & $value 'DisplayName'
         if (!$name -or (& $value 'SystemComponent') -eq '1' -or (& $value 'ParentKeyName')) { continue }
+        $msi = (& $value 'WindowsInstaller') -eq '1'
+        $icon = [Environment]::ExpandEnvironmentVariables((& $value 'DisplayIcon')).Replace('/', '\')
+        if (!$icon -and $msi) { $icon = Get-ProductIcon $key.PSChildName }
         [PSCustomObject]@{
             id = $root + '\' + $key.PSChildName; key = $key.PSChildName; name = $name
             publisher = & $value 'Publisher'; version = & $value 'DisplayVersion'
             date = & $value 'InstallDate'; size = & $value 'EstimatedSize'
-            location = & $value 'InstallLocation'; icon = & $value 'DisplayIcon'
+            location = & $value 'InstallLocation'; icon = $icon
             uninstall = & $value 'UninstallString'; modify = & $value 'ModifyPath'
             bundle = & $value 'BundleCachePath'; release = & $value 'ReleaseType'
-            msi = (& $value 'WindowsInstaller') -eq '1'
+            msi = $msi
             noRemove = (& $value 'NoRemove') -eq '1'
             noRepair = (& $value 'NoRepair') -eq '1'
             noModify = (& $value 'NoModify') -eq '1'
@@ -138,11 +156,22 @@ $programs = @(foreach ($root in $roots.Keys) {
 })
 $store = @(); $problem = ''
 try {
+    $start = @(Get-StartApps)
     # Packages only carry resource names; the Start menu has the readable ones.
-    $names = @{}
-    foreach ($entry in Get-StartApps) {
+    $names = @{}; $ids = @{}
+    foreach ($entry in $start) {
         $family = ($entry.AppID -split '!')[0]
-        if ($entry.AppID.Contains('!') -and !$names.ContainsKey($family)) { $names[$family] = $entry.Name }
+        if ($entry.AppID.Contains('!') -and !$names.ContainsKey($family)) { $names[$family] = $entry.Name; $ids[$family] = $entry.AppID }
+    }
+    # Some setups register no icon, or one that an update removed, but their Start menu entry has one.
+    foreach ($program in $programs) {
+        $file = $program.icon -replace ',\s*-?\d+$' -replace '"'
+        if ([System.IO.File]::Exists($file)) { continue }
+        foreach ($entry in $start) {
+            # The registered name often ends with a version, such as "Example x64 1.2".
+            $same = '^' + [regex]::Escape($entry.Name) + '([\s-]+((version|x64|x86)\s+)?v?\d[\w.]*)?$'
+            if ($program.name -match $same) { $program.icon = 'shell:AppsFolder\' + $entry.AppID; break }
+        }
     }
     $store = @(Get-AppxPackage | Where-Object {
         !$_.IsFramework -and !$_.NonRemovable -and $_.SignatureKind -ne 'System' -and
@@ -151,6 +180,7 @@ try {
         [PSCustomObject]@{
             id = $_.PackageFullName; name = $names[$_.PackageFamilyName]
             version = [string]$_.Version; location = [string]$_.InstallLocation
+            icon = 'shell:AppsFolder\' + $ids[$_.PackageFamilyName]
         }
     })
 } catch { $problem = $_.Exception.Message }
@@ -299,6 +329,7 @@ fn program(row: &Value, exists: &impl Fn(&str) -> bool) -> Option<App> {
                 .find_map(drive)
         }),
         location,
+        icon,
         store: false,
         uninstall,
         repair,
@@ -315,6 +346,7 @@ fn store_app(row: &Value) -> App {
         date: String::new(),
         size: None,
         drive: drive(&location),
+        icon: text(row, "icon"),
         store: true,
         uninstall: Some(Task::Store),
         // Without a folder there is nothing to register again.

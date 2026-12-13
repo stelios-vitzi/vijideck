@@ -68,6 +68,7 @@ pub struct Project {
 pub struct Member {
     pub pid: u32,
     pub name: String,
+    pub exe: Option<PathBuf>,
     pub reason: Reason,
     pub cpu: f32,
     pub memory: u64,
@@ -255,9 +256,11 @@ impl Worker {
     fn resolve(&mut self, active: &Active, paths: bool) -> Vec<(u32, Reason)> {
         let project = matches!(active.target, Target::Project { .. });
         let mut kind = ProcessRefreshKind::nothing();
+        if paths {
+            kind = kind.with_exe(UpdateKind::OnlyIfNotSet);
+        }
         if project && paths {
             kind = kind
-                .with_exe(UpdateKind::OnlyIfNotSet)
                 .with_cwd(UpdateKind::OnlyIfNotSet)
                 .with_cmd(UpdateKind::OnlyIfNotSet);
         }
@@ -333,6 +336,7 @@ impl Worker {
             rows.push(Member {
                 pid: *pid,
                 name: process.name().to_string_lossy().into_owned(),
+                exe: process.exe().map(ToOwned::to_owned),
                 reason: *reason,
                 cpu: process.cpu_usage(),
                 memory: process.memory(),
