@@ -63,6 +63,7 @@ impl Tool {
             #[cfg(windows)]
             Self::Apps => "Installed apps",
             Self::Logs => "System logs",
+            Self::Processes if cfg!(windows) => "Processes, services and startup apps",
             Self::Processes => "Processes and services",
             Self::Profiler => "Resource profiler",
             Self::Environment => "Developer environment",

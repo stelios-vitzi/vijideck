@@ -15,13 +15,20 @@ pub enum Page {
     #[default]
     Processes,
     Services,
+    #[cfg(windows)]
+    Startup,
 }
 
 /// Drawn by each page above its heading, so inspectors keep the full height.
 pub fn page_tabs(ui: &mut egui::Ui, page: &mut Page) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
-        for (target, label) in [(Page::Processes, "Processes"), (Page::Services, "Services")] {
+        for (target, label) in [
+            (Page::Processes, "Processes"),
+            (Page::Services, "Services"),
+            #[cfg(windows)]
+            (Page::Startup, "Startup apps"),
+        ] {
             if tab(ui, *page == target, label).clicked() {
                 *page = target;
             }
@@ -541,7 +548,7 @@ fn compare_process_rows(
     if descending { order.reverse() } else { order }
 }
 
-fn folder_button(ui: &mut egui::Ui, enabled: bool) -> egui::Response {
+pub fn folder_button(ui: &mut egui::Ui, enabled: bool) -> egui::Response {
     let response = ui
         .add_enabled(
             enabled,

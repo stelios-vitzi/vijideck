@@ -42,6 +42,8 @@ pub struct VijiDeck {
     environment: crate::environment::Environment,
     docker: crate::docker::Docker,
     services: crate::services_ui::Services,
+    #[cfg(windows)]
+    startup: crate::startup_ui::Startup,
     tx: Sender<Command>,
     rx: Receiver<Event>,
     snapshot: Snapshot,
@@ -142,6 +144,8 @@ impl VijiDeck {
             environment: crate::environment::Environment::new(),
             docker: crate::docker::Docker::new(),
             services: crate::services_ui::Services::new(),
+            #[cfg(windows)]
+            startup: Default::default(),
             tx,
             rx,
             snapshot,
@@ -214,6 +218,14 @@ impl VijiDeck {
                 Ok("services") => {
                     self.active_tool = Tool::Processes;
                     self.process_page = Page::Services;
+                }
+                #[cfg(windows)]
+                Ok(view @ ("startup" | "startup-list")) => {
+                    self.active_tool = Tool::Processes;
+                    self.process_page = Page::Startup;
+                    if view == "startup-list" {
+                        self.startup.preview();
+                    }
                 }
                 Ok(view @ ("services-list" | "services-confirm" | "services-empty")) => {
                     self.active_tool = Tool::Processes;
@@ -317,6 +329,8 @@ impl VijiDeck {
             Tool::Processes => match self.process_page {
                 Page::Processes => self.processes.preview_ready(),
                 Page::Services => self.services.preview_ready(),
+                #[cfg(windows)]
+                Page::Startup => self.startup.preview_ready(),
             },
             Tool::Profiler => self.profiler.preview_ready(),
             Tool::Overview => self.overview.preview_ready(),
@@ -527,6 +541,8 @@ impl eframe::App for VijiDeck {
         self.drivers.poll();
         #[cfg(windows)]
         self.apps.poll();
+        #[cfg(windows)]
+        self.startup.poll();
         self.profiler.poll();
         if let Some(cleanup) = &mut self.cleanup {
             cleanup.poll();
@@ -593,6 +609,8 @@ impl eframe::App for VijiDeck {
                 match *page {
                     Page::Processes => self.processes.show(ctx, page),
                     Page::Services => self.services.show(ctx, page),
+                    #[cfg(windows)]
+                    Page::Startup => self.startup.show(ctx, page),
                 }
             }
             Tool::Profiler => self.profiler.show(ctx),

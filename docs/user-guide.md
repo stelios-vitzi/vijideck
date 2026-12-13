@@ -200,6 +200,21 @@ require a process with sufficient privileges. VijiDeck reports access errors;
 it does not silently elevate or force operations against protected services.
 Other applications and operating-system features can depend on these services.
 
+## Startup apps
+
+On Windows, the **Startup apps** tab of **Processes** lists what starts when you sign in: the
+Run registry keys, the Startup folders, and startup tasks of Store apps. Hover a name for its
+full command. An entry whose program no longer exists shows **File not found**.
+
+- **Disable** and **Enable** use the same switches as Task Manager and Windows Settings, so
+  nothing is deleted and changes also show up there. They apply at the next sign-in and do
+  not close or start the app now.
+- Entries for **All users** need administrator permission. Windows asks for it on each change.
+- VijiDeck reads the entry again before changing it and stops if it changed. Entries managed
+  by a policy cannot be changed.
+- Scheduled tasks and services can also start programs and are not listed here. Use the
+  **Services** tab for services.
+
 ## System logs
 
 Choose **Logs** in the tool rail to open recent operating system events.

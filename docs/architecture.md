@@ -35,6 +35,7 @@ packages or an async runtime.
 | `file_manager.rs` | Selecting a folder in Explorer, Finder, or the Linux file manager |
 | `logs.rs` / `logs_ui.rs`, `logs_list.rs`, `logs_access.rs` | OS log providers / presentation and explicit access requests |
 | `services.rs`, `services/client/` / `services_ui.rs` | Service identities, capabilities and stale-state validation; bounded platform commands / service inventory, inspector and confirmations |
+| `startup.rs` / `startup_ui.rs` | Windows only: sign-in entries and their on/off switches, with an elevated helper for entries of all users / the Startup apps tab of Processes |
 | `storage.rs` | SQLite schema, preferences, and disposable discovery caches |
 | `ui.rs` | Shared presentation primitives |
 | `xtask` | Native packaging, separate from runtime code |

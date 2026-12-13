@@ -65,6 +65,11 @@ Service visual previews use `VIJIDECK_PREVIEW_VIEW=services-list`,
 Use `services` for read-only discovery from the host service manager. All service
 previews also support `VIJIDECK_PREVIEW_COMPACT=1`.
 
+Startup apps previews (Windows) use `startup-list` with synthetic data, or `startup` to read
+this computer. `cargo test print_real_startup -- --ignored --nocapture` lists the entries found.
+`cargo test toggles_a_disposable -- --ignored` registers a temporary entry for the current user,
+turns it off and on, and removes it.
+
 Use `VIJIDECK_PREVIEW_VIEW=settings` to capture the update settings with a sample release.
 
 Profiler previews use `VIJIDECK_PREVIEW_VIEW=profiler` (a recording session),

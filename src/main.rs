@@ -44,6 +44,10 @@ mod profiler;
 mod profiler_ui;
 mod services;
 mod services_ui;
+#[cfg(windows)]
+mod startup;
+#[cfg(windows)]
+mod startup_ui;
 mod storage;
 mod ui;
 mod update;
@@ -73,6 +77,13 @@ fn main() -> eframe::Result {
         .is_some_and(|arg| arg == drivers::HELPER_ARGUMENT)
     {
         std::process::exit(drivers::run_helper(&args[1..]));
+    }
+    #[cfg(windows)]
+    if args
+        .first()
+        .is_some_and(|arg| arg == startup::HELPER_ARGUMENT)
+    {
+        std::process::exit(startup::run_helper(&args[1..]));
     }
     let mut update_error = None;
     if let [command, id, error] = args.as_slice()
