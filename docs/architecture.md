@@ -31,6 +31,8 @@ packages or an async runtime.
 | `processes.rs` | Process inventory, grouping, sorting, and process view |
 | `leftovers.rs`, `leftovers/native.rs` / `memory_ui.rs` | Orphaned process assessment, revalidated tree termination; window and private-memory probes per OS / the Memory page of Cleanup |
 | `profiler.rs`, `profiler/sampler.rs` / `profiler_ui.rs` | Session membership, statistics, Docker parsing and storage encoding; one-second sampling worker / picker, charts, members and saved sessions |
+| `registry.rs`, `registry/` / `registry_ui.rs` | Windows only: entries of deleted files in a fixed list of places, `.reg` backups, and an elevated helper that removes only what it finds itself and the backup holds / the Registry page of Cleanup |
+| `regedit.rs`, `regedit/` / `regedit_ui.rs`, `regedit_ui/` | Windows only: reading and changing any registry key, with a check against what the user saw, undo, value formats, search, and `.reg` files; it shares `registry/native.rs` with cleanup / the Registry page and its dialogs |
 | `environment*.rs`, `profile.rs` | Tool catalog, discovery, provenance and views / persistent settings adapters and serialized profile replacement |
 | `worker.rs` | Finite-job completion, panic reporting and disconnected-channel handling |
 | `file_manager.rs` | Selecting a folder in Explorer, Finder, or the Linux file manager |

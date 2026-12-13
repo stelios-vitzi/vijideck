@@ -46,6 +46,14 @@ mod profile;
 mod profile_metadata;
 mod profiler;
 mod profiler_ui;
+#[cfg(windows)]
+mod regedit;
+#[cfg(windows)]
+mod regedit_ui;
+#[cfg(windows)]
+mod registry;
+#[cfg(windows)]
+mod registry_ui;
 mod services;
 mod services_ui;
 #[cfg(windows)]
@@ -88,6 +96,13 @@ fn main() -> eframe::Result {
         .is_some_and(|arg| arg == startup::HELPER_ARGUMENT)
     {
         std::process::exit(startup::run_helper(&args[1..]));
+    }
+    #[cfg(windows)]
+    if args
+        .first()
+        .is_some_and(|arg| arg == registry::HELPER_ARGUMENT)
+    {
+        std::process::exit(registry::run_helper(&args[1..]));
     }
     let mut update_error = None;
     if let [command, id, error] = args.as_slice()

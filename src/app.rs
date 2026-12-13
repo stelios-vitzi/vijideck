@@ -29,7 +29,8 @@ pub struct VijiDeck {
     saved_preferences: crate::storage::Preferences,
     updates: updates::Updates,
     active_tool: Tool,
-    logs_only: bool,
+    /// This window was opened for one tool, with administrator permission.
+    only: Option<Tool>,
     processes: crate::processes::Processes,
     process_page: Page,
     profiler: crate::profiler_ui::Profiler,
@@ -37,6 +38,8 @@ pub struct VijiDeck {
     drivers: crate::drivers_ui::Drivers,
     #[cfg(windows)]
     apps: crate::apps_ui::Apps,
+    #[cfg(windows)]
+    regedit: crate::regedit_ui::Regedit,
     cleanup: Option<crate::cleanup_ui::Cleanup>,
     logs: crate::logs_ui::Logs,
     environment: crate::environment::Environment,
@@ -131,7 +134,7 @@ impl VijiDeck {
             updates: updates::Updates::new(preferences.auto_update_checks, update_error),
             background: crate::background::Background::new(cc),
             active_tool: Tool::Overview,
-            logs_only: false,
+            only: None,
             processes: crate::processes::Processes::new(cc.egui_ctx.clone()),
             process_page: Default::default(),
             profiler: crate::profiler_ui::Profiler::new(cc.egui_ctx.clone()),
@@ -139,6 +142,8 @@ impl VijiDeck {
             drivers: Default::default(),
             #[cfg(windows)]
             apps: Default::default(),
+            #[cfg(windows)]
+            regedit: crate::regedit_ui::Regedit::new(None),
             cleanup: None,
             logs: crate::logs_ui::Logs::new(),
             environment: crate::environment::Environment::new(),
@@ -177,8 +182,14 @@ impl VijiDeck {
         }
         if let Some(request) = crate::logs_access::startup_request() {
             app.active_tool = Tool::Logs;
-            app.logs_only = true;
+            app.only = Some(Tool::Logs);
             app.logs.configure_startup(request);
+        }
+        #[cfg(windows)]
+        if let Some(key) = crate::regedit::startup_request() {
+            app.active_tool = Tool::Registry;
+            app.only = Some(Tool::Registry);
+            app.regedit = crate::regedit_ui::Regedit::new(Some(key));
         }
         app
     }
@@ -212,6 +223,14 @@ impl VijiDeck {
                     if view != "apps" {
                         self.apps.preview(view == "apps-confirm");
                     }
+                }
+                #[cfg(windows)]
+                Ok(
+                    view @ ("registry" | "registry-readonly" | "registry-new" | "registry-edit"
+                    | "registry-delete" | "registry-undo" | "registry-search"),
+                ) => {
+                    self.active_tool = Tool::Registry;
+                    self.regedit.preview(view);
                 }
                 Ok("environment") => self.active_tool = Tool::Environment,
                 Ok(view @ ("environment-list" | "environment-open")) => {
@@ -260,7 +279,12 @@ impl VijiDeck {
                     | "cleanup-details"
                     | "cleanup-memory"
                     | "cleanup-memory-confirm"
-                    | "cleanup-memory-empty",
+                    | "cleanup-memory-empty"
+                    | "cleanup-registry"
+                    | "cleanup-registry-list"
+                    | "cleanup-registry-confirm"
+                    | "cleanup-registry-backups"
+                    | "cleanup-registry-empty",
                 ) => {
                     self.active_tool = Tool::Cleanup;
                     self.cleanup
@@ -292,7 +316,7 @@ impl VijiDeck {
     }
 
     fn persist_preferences(&mut self) {
-        if self.logs_only {
+        if self.only.is_some() {
             return;
         }
         let prefs = crate::storage::Preferences {
@@ -342,6 +366,9 @@ impl VijiDeck {
             Tool::Logs => self.logs.preview_ready(),
             #[cfg(windows)]
             Tool::Apps => self.apps.preview_ready(),
+            #[cfg(windows)]
+            Tool::Registry => self.regedit.preview_ready(),
+            Tool::Cleanup => self.cleanup.as_ref().is_some_and(|c| c.preview_ready()),
             _ => true,
         } || self.preview_started.elapsed() > Duration::from_secs(35);
         if !self.preview_requested
@@ -407,8 +434,8 @@ impl VijiDeck {
                     36.0
                 });
                 ui.spacing_mut().item_spacing.y = 2.0;
-                if self.logs_only {
-                    let _ = nav_item(ui, Tool::Logs.glyph(), "Logs", true);
+                if let Some(tool) = self.only {
+                    let _ = nav_item(ui, tool.glyph(), tool.label(), true);
                 } else {
                     for &tool in Tool::ALL {
                         if nav_item(ui, tool.glyph(), tool.label(), self.active_tool == tool)
@@ -468,7 +495,7 @@ impl VijiDeck {
                         self.background
                             .apply(crate::background::Action::Widget, ui.ctx());
                     }
-                    if !self.logs_only {
+                    if self.only.is_none() {
                         let label = if self.updates.has_update() {
                             RichText::new("Settings · Update").color(ACCENT)
                         } else {
@@ -534,7 +561,7 @@ impl eframe::App for VijiDeck {
         self.background.sync_window_size(ctx);
         let preview =
             cfg!(feature = "ui-preview") && std::env::var_os("VIJIDECK_SCREENSHOT_TO").is_some();
-        if self.updates.poll(!self.logs_only && !preview) {
+        if self.updates.poll(self.only.is_none() && !preview) {
             self.background.apply(crate::background::Action::Quit, ctx);
             return;
         }
@@ -546,6 +573,8 @@ impl eframe::App for VijiDeck {
         self.drivers.poll();
         #[cfg(windows)]
         self.apps.poll();
+        #[cfg(windows)]
+        self.regedit.poll();
         #[cfg(windows)]
         self.startup.poll();
         self.profiler.poll();
@@ -624,6 +653,8 @@ impl eframe::App for VijiDeck {
             Tool::Drivers => self.drivers.show(ctx),
             #[cfg(windows)]
             Tool::Apps => self.apps.show(ctx),
+            #[cfg(windows)]
+            Tool::Registry => self.regedit.show(ctx),
             Tool::Overview => {
                 if let Some(page) = self.overview.show(ctx) {
                     self.active_tool = Tool::Cleanup;

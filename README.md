@@ -12,6 +12,8 @@ A native desktop toolkit for keeping an eye on your machine and managing your de
 - **Developer environment:** Find installed languages and tools, inspect versions and installation paths, and manage PATH entries and environment variables.
 - **Disk cleanup:** Find recognized development dependencies, caches, and build output, then review selected folders before permanently deleting them.
 - **Memory cleanup:** Find developer processes left running after their terminal or parent program closed, see why each one is listed, and end the ones you select.
+- **Registry cleanup (Windows):** Find registry entries of deleted programs and files, and remove the ones you select after a backup that you can restore.
+- **Registry editor (Windows):** Browse, search, and edit the registry, undo your last change, and import or export `.reg` files.
 - **Docker:** Browse containers, Compose projects, images, and volumes. Start, stop, or remove containers, follow logs, and open a container shell through your desktop terminal.
 - **System logs:** Browse, filter, and inspect Windows event logs, Linux journals, or macOS unified logs.
 - **Services:** Browse configured Windows services, Linux systemd units, and macOS launchd jobs. Control runtime state and startup behavior with service-specific icon actions.

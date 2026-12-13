@@ -10,6 +10,8 @@ pub(super) enum Tool {
     Drivers,
     #[cfg(windows)]
     Apps,
+    #[cfg(windows)]
+    Registry,
     Logs,
     Processes,
     Profiler,
@@ -31,6 +33,8 @@ impl Tool {
         Self::Docker,
         Self::Cleanup,
         Self::Environment,
+        #[cfg(windows)]
+        Self::Registry,
         Self::Logs,
     ];
 
@@ -44,6 +48,8 @@ impl Tool {
             Self::Drivers => "Drivers",
             #[cfg(windows)]
             Self::Apps => "Apps",
+            #[cfg(windows)]
+            Self::Registry => "Registry",
             Self::Logs => "Logs",
             Self::Processes => "Processes",
             Self::Profiler => "Profiler",
@@ -56,12 +62,15 @@ impl Tool {
     pub(super) fn title(self) -> &'static str {
         match self {
             Self::Ports => "Port manager",
+            Self::Cleanup if cfg!(windows) => "Disk, memory and registry cleanup",
             Self::Cleanup => "Disk and memory cleanup",
             Self::Overview => "System overview",
             Self::Computer => "Hardware inventory",
             Self::Drivers => "Driver, BIOS and system updates",
             #[cfg(windows)]
             Self::Apps => "Installed apps",
+            #[cfg(windows)]
+            Self::Registry => "Registry browser and editor",
             Self::Logs => "System logs",
             Self::Processes if cfg!(windows) => "Processes, services and startup apps",
             Self::Processes => "Processes and services",
@@ -81,6 +90,8 @@ impl Tool {
             Self::Drivers => Glyph::Drivers,
             #[cfg(windows)]
             Self::Apps => Glyph::Apps,
+            #[cfg(windows)]
+            Self::Registry => Glyph::Registry,
             Self::Logs => Glyph::Logs,
             Self::Processes => Glyph::Processes,
             Self::Profiler => Glyph::Profiler,

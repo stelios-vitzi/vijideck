@@ -421,6 +421,8 @@ pub enum Glyph {
     Drivers,
     #[cfg(windows)]
     Apps,
+    #[cfg(windows)]
+    Registry,
     Ports,
     Processes,
     Profiler,
@@ -488,6 +490,16 @@ impl Glyph {
                     (0.0, -3.7),
                     (3.7, -7.4),
                 ]);
+            }
+            #[cfg(windows)]
+            Self::Registry => {
+                // A tree: one key with two below it.
+                for (x, y) in [(-4.5, -5.0), (3.5, 0.5), (3.5, 5.5)] {
+                    let key = egui::Rect::from_center_size(at(x, y), Vec2::new(6.0, 3.4));
+                    p.rect_stroke(key, 1.0, s, egui::StrokeKind::Middle);
+                }
+                line(&[(-4.5, -3.3), (-4.5, 5.5), (0.5, 5.5)]);
+                line(&[(-4.5, 0.5), (0.5, 0.5)]);
             }
             Self::Ports => {
                 let nodes = [(0.0, -5.5), (-5.2, 4.2), (5.2, 4.2)];

@@ -52,11 +52,15 @@ fn disks() -> Vec<Disk> {
 pub enum Page {
     Disk,
     Memory,
+    #[cfg(windows)]
+    Registry,
 }
 
 pub struct Cleanup {
     page: Page,
     memory: crate::memory_ui::Memory,
+    #[cfg(windows)]
+    registry: crate::registry_ui::Registry,
     /// Whether the last disk was restored, which starts a disk scan.
     restored: bool,
     disks: Vec<Disk>,
@@ -98,6 +102,8 @@ impl Cleanup {
         Self {
             page: Page::Disk,
             memory: Default::default(),
+            #[cfg(windows)]
+            registry: Default::default(),
             restored: false,
             disks,
             choosing: true,
@@ -260,6 +266,8 @@ impl Cleanup {
     }
     pub fn poll(&mut self) {
         self.memory.poll();
+        #[cfg(windows)]
+        self.registry.poll();
         // Bound frame work when many small candidates arrive together.
         let started = Instant::now();
         while started.elapsed() < Duration::from_millis(5) {
@@ -367,16 +375,23 @@ impl Cleanup {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
-                    for (page, label) in [(Page::Disk, "Disk"), (Page::Memory, "Memory")] {
+                    for (page, label) in [
+                        (Page::Disk, "Disk"),
+                        (Page::Memory, "Memory"),
+                        #[cfg(windows)]
+                        (Page::Registry, "Registry"),
+                    ] {
                         if tab(ui, self.page == page, label).clicked() {
                             self.page = page;
                         }
                     }
                 });
                 ui.add_space(8.0);
-                if self.page == Page::Memory {
-                    self.memory.show(ui);
-                    return;
+                match self.page {
+                    Page::Disk => {}
+                    Page::Memory => return self.memory.show(ui),
+                    #[cfg(windows)]
+                    Page::Registry => return self.registry.show(ui),
                 }
                 if !self.restored {
                     self.restored = true;
@@ -413,7 +428,7 @@ impl Cleanup {
                 self.rebuild_rows();
                 self.results(ui);
             });
-        if self.page == Page::Memory {
+        if self.page != Page::Disk {
             return;
         }
         if self.details_open {
@@ -1569,12 +1584,26 @@ impl Cleanup {
         }
     }
     #[cfg(feature = "ui-preview")]
+    pub fn preview_ready(&self) -> bool {
+        #[cfg(windows)]
+        if self.page == Page::Registry {
+            return self.registry.preview_ready();
+        }
+        true
+    }
+    #[cfg(feature = "ui-preview")]
     pub fn preview(&mut self) {
         let mode = std::env::var("VIJIDECK_PREVIEW_VIEW").unwrap_or_default();
         self.restored = true;
         if mode.starts_with("cleanup-memory") {
             self.page = Page::Memory;
             self.memory.preview(&mode);
+            return;
+        }
+        #[cfg(windows)]
+        if mode.starts_with("cleanup-registry") {
+            self.page = Page::Registry;
+            self.registry.preview(&mode);
             return;
         }
         if mode == "cleanup-disks" {

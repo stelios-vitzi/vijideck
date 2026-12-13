@@ -139,6 +139,22 @@ The **Memory** tab finds developer processes that kept running after the program
 
 A program without a window can still be in use by something VijiDeck cannot see, for example a helper talking to an editor through a pipe. Check the list before confirming. On Linux, any process that loaded a display library counts as having a window, because Wayland does not reveal window owners.
 
+### Registry cleanup
+
+On Windows, the **Registry** tab of **Cleanup** lists registry entries that point to files that no longer exist:
+
+- **Uninstall entries, startup entries, app paths** and **Open with programs** of deleted programs.
+- **Shared files** and **Remembered app names**: counts and names that Windows kept for deleted files.
+- **COM components**, which apps use to work with each other. They are never selected for you. An app that is being repaired or updated may still need them.
+
+Choose **Show** to see the entries of a group, and hover a name for its place in the registry. Apps whose folder or program still exists carry a warning and are not selected either. Removing these entries tidies up lists in Windows. It frees almost no space and does not make the computer faster.
+
+Nothing else in the registry is read or changed. VijiDeck skips entries it cannot judge for certain: files on network, removable, or disconnected drives, files it has no permission to see, and everything in the Windows folder. Apps installed by Windows Installer are left to Windows.
+
+**Review selected** shows the list before anything is removed. VijiDeck then checks each entry again, saves a backup, and removes only what still matches it. Entries for all users need administrator permission; if you refuse, nothing is removed.
+
+**Backups** lists every removal with a **Restore** button. The `.reg` files are stored in `%LOCALAPPDATA%\VijiDeck\registry-backups` and stay there until you delete them. Restoring brings back the entries and their data, but not special permissions that a key may have had.
+
 ### Scan performance
 
 The scanner uses a directory-at-a-time work queue with a bounded pool: up to eight workers on SSD/unknown storage, limited by available CPU parallelism, and one worker on recognized rotational disks to avoid excessive seeks. Discovery skips ordinary files using directory-entry types, retains only relevant project marker names, and prunes recognized generated folders from further discovery. Measurement consumes directory-entry metadata instead of making an extra filesystem metadata request for each file. [Rust documents that directory-entry metadata is cached on Windows and file types are usually available without extra system calls.](https://doc.rust-lang.org/std/fs/struct.DirEntry.html) Directory-level parallelism overlaps independent reads; it does not accelerate enumeration of a single flat directory in the same way. [See the parallel traversal discussion in jwalk.](https://docs.rs/jwalk/latest/jwalk/enum.Parallelism.html)
@@ -216,6 +232,22 @@ full command. An entry whose program no longer exists shows **File not found**.
   by a policy cannot be changed.
 - Scheduled tasks and services can also start programs and are not listed here. Use the
   **Services** tab for services.
+
+## Registry
+
+On Windows, **Registry** shows and edits the whole registry, like Windows' own Registry Editor. Linux and macOS have no registry; their settings are in files.
+
+- Open keys in the tree on the left and see their values on the right. Paste a path into the address field to go there. Short names such as `HKCU\Software` work too.
+- Double-click a value to edit it. **New** creates a key or a value. Right-click a key or value for everything else, or use the arrow keys, `Enter`, `F2`, `Delete`, and `F5`.
+- **Search** looks through the selected key and everything below it, in key names, value names, and data. It stops after 2,000 results.
+- **Undo** takes back the last change. It is offered until your next change, and not for new keys and imports.
+- **Export** saves the selected key to a `.reg` file. **Import** adds such a file to the registry after a confirmation. An import can change anything and cannot be undone, so use only files that you trust.
+
+Deleting a key first saves it to `%LOCALAPPDATA%\VijiDeck\registry-edits`. These files stay there until you delete them, and importing one brings the key back. Nothing is deleted when the key cannot be saved completely. Special permissions that a key had are not saved.
+
+Most keys outside `HKEY_CURRENT_USER` are read only without administrator permission. **Open as administrator** opens the same key in a separate window after Windows asks you. Some keys are protected even from administrators.
+
+Before changing or deleting a value, VijiDeck checks that it is still the one you saw, and leaves it alone if another program changed it. Wrong changes can stop Windows or apps from working, so change only what you know.
 
 ## System logs
 
