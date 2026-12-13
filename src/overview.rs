@@ -370,7 +370,9 @@ impl Overview {
                 self.gauges(ui, s);
                 ui.add_space(40.0);
                 insight(ui, s);
-                ui.add_space(72.0);
+                ui.add_space(36.0);
+                threads(ui, &s.threads);
+                ui.add_space(64.0);
                 let wide = ui.available_width() >= 900.0;
                 if wide {
                     let gap = (ui.available_width() * 0.06).clamp(32.0, 96.0);
@@ -606,25 +608,6 @@ impl Overview {
         }
         ui.add_space(6.0);
         caption(ui, "CPU history · last 60 seconds · 0–100%");
-        ui.add_space(14.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
-            for (i, usage) in s.threads.iter().enumerate() {
-                let (rect, response) =
-                    ui.allocate_exact_size(egui::vec2(10.0, 28.0), egui::Sense::hover());
-                ui.painter().rect_filled(rect, 2.0, TRACK);
-                let fill = egui::Rect::from_min_max(
-                    egui::pos2(
-                        rect.left(),
-                        rect.bottom() - rect.height() * usage.clamp(0.0, 100.0) / 100.0,
-                    ),
-                    rect.right_bottom(),
-                );
-                ui.painter()
-                    .rect_filled(fill, 2.0, gauge_color(Some(*usage), G_CPU));
-                response.on_hover_text(format!("Logical processor {}: {:.1}%", i + 1, usage));
-            }
-        });
         if !s.temperatures.is_empty() || s.total_swap > 0 {
             ui.add_space(14.0);
             ui.horizontal_wrapped(|ui| {
@@ -847,6 +830,63 @@ fn insight(ui: &mut egui::Ui, s: &Sample) {
         ui.add_space(2.0);
         ui.label(RichText::new(subline).size(14.0).color(MUTED));
     });
+}
+
+/// Current usage of every logical processor: a bar with its percentage below.
+fn threads(ui: &mut egui::Ui, usage: &[f32]) {
+    const BAR: f32 = 32.0;
+    if usage.is_empty() {
+        return;
+    }
+    ui.vertical_centered(|ui| {
+        caption(ui, &format!("CPU usage by thread · {}", usage.len()));
+    });
+    ui.add_space(6.0);
+    let (columns, cell) = thread_grid(usage.len(), ui.available_width());
+    let width = columns as f32 * (cell + THREAD_GAP) - THREAD_GAP;
+    let indent = ((ui.available_width() - width) / 2.0).max(0.0);
+    for (row, chunk) in usage.chunks(columns).enumerate() {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = THREAD_GAP;
+            ui.add_space(indent);
+            for (column, &value) in chunk.iter().enumerate() {
+                let value = value.clamp(0.0, 100.0);
+                let (rect, response) =
+                    ui.allocate_exact_size(egui::vec2(cell, BAR + 18.0), egui::Sense::hover());
+                let track = egui::Rect::from_min_size(rect.min, egui::vec2(cell, BAR));
+                let fill = track.with_min_y(track.bottom() - BAR * value / 100.0);
+                let color = gauge_color(Some(value), G_CPU);
+                let p = ui.painter();
+                p.rect_filled(track, 3.0, TRACK);
+                p.rect_filled(fill, 3.0, color);
+                p.text(
+                    rect.center_bottom(),
+                    egui::Align2::CENTER_BOTTOM,
+                    format!("{value:.0}"),
+                    egui::FontId::monospace(10.0),
+                    if value >= 80.0 { WARNING } else { MUTED },
+                );
+                let label = format!("Thread {}: {value:.1}%", row * columns + column + 1);
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &label)
+                });
+                response.on_hover_text(&label);
+            }
+        });
+    }
+}
+
+const THREAD_GAP: f32 = 4.0;
+
+/// Columns and cell width for the thread bars. They share one row while each
+/// cell has room for a three-digit value, then split into even rows.
+fn thread_grid(count: usize, width: f32) -> (usize, f32) {
+    const MIN: f32 = 20.0;
+    const MAX: f32 = 56.0;
+    let fits = (((width + THREAD_GAP) / (MIN + THREAD_GAP)) as usize).max(1);
+    let columns = count.div_ceil(count.div_ceil(fits).max(1)).max(1);
+    let cell = (width + THREAD_GAP) / columns as f32 - THREAD_GAP;
+    (columns, cell.clamp(MIN, MAX))
 }
 
 /// Builds the insight sentence as `(text, emphasised)` segments.
@@ -1256,6 +1296,18 @@ mod tests {
             show_gpu(Some(12.0), Some(&failed)),
             "counters work without inventory"
         );
+    }
+
+    #[test]
+    fn thread_bars_share_one_row_until_values_no_longer_fit() {
+        assert_eq!(thread_grid(4, 1000.0), (4, 56.0));
+        assert_eq!(thread_grid(32, 1000.0).0, 32);
+        for (count, width) in [(1, 10.0), (32, 640.0), (128, 1000.0), (7, 100.0)] {
+            let (columns, cell) = thread_grid(count, width);
+            assert!(columns >= 1 && columns <= count);
+            let used = columns as f32 * (cell + THREAD_GAP) - THREAD_GAP;
+            assert!(used <= width.max(20.0) + 0.01, "{count} threads in {width}");
+        }
     }
 
     fn sentence(segments: &[(String, bool)]) -> String {

@@ -26,6 +26,7 @@ packages or an async runtime.
 | `profiler.rs`, `profiler/sampler.rs` / `profiler_ui.rs` | Session membership, statistics, Docker parsing and storage encoding; one-second sampling worker / picker, charts, members and saved sessions |
 | `environment*.rs`, `profile.rs` | Tool catalog, discovery, provenance and views / persistent settings adapters and serialized profile replacement |
 | `worker.rs` | Finite-job completion, panic reporting and disconnected-channel handling |
+| `file_manager.rs` | Selecting a folder in Explorer, Finder, or the Linux file manager |
 | `logs.rs` / `logs_ui.rs`, `logs_list.rs`, `logs_access.rs` | OS log providers / presentation and explicit access requests |
 | `services.rs`, `services/client/` / `services_ui.rs` | Service identities, capabilities and stale-state validation; bounded platform commands / service inventory, inspector and confirmations |
 | `storage.rs` | SQLite schema, preferences, and disposable discovery caches |

@@ -42,7 +42,7 @@ cargo test --locked --all-features
 
 Tests discover a real loopback listener and its owner, verify search, reject self/system targets, reject stale identities and changed socket ownership, then force-kill only a disposable test child and check its port is released. The ignored child-listener test is an internal fixture invoked by its parent test. Cleanup tests use disposable temporary directories to check detection, byte totals, nested matches, cancellation, root boundaries, stale contents, selected deletion, mount protection, and Windows junction or Unix link rejection.
 
-Cleanup visual previews use `VIJIDECK_PREVIEW_VIEW=cleanup`, `cleanup-disks`, `cleanup-scanning`, `cleanup-filters`, or `cleanup-confirm`, with `VIJIDECK_PREVIEW_CLEANUP_ROOT` set to a small fixture directory for result views. Result views scan only that directory and never trigger deletion. The scanning preview simulates an in-progress timer over those results. They also support `VIJIDECK_PREVIEW_COMPACT=1`.
+Cleanup visual previews use `VIJIDECK_PREVIEW_VIEW=cleanup`, `cleanup-disks`, `cleanup-scanning`, `cleanup-filters`, `cleanup-details`, or `cleanup-confirm`, with `VIJIDECK_PREVIEW_CLEANUP_ROOT` set to a small fixture directory for result views. Result views scan only that directory and never trigger deletion. The scanning preview simulates an in-progress timer over those results. They also support `VIJIDECK_PREVIEW_COMPACT=1`.
 
 CI runs checks, tests, and native packaging on Windows and Linux for pull requests and uploads installable packages. Local verification on one OS does not validate the other platforms.
 

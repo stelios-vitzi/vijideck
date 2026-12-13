@@ -15,6 +15,7 @@ mod environment_icons;
 mod environment_origin;
 mod environment_settings;
 mod environment_variables;
+mod file_manager;
 mod gpu;
 mod logs;
 mod logs_access;

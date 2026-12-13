@@ -206,7 +206,7 @@ impl VijiDeck {
                 Ok("empty") => self.selected = None,
                 Ok(
                     "cleanup" | "cleanup-confirm" | "cleanup-disks" | "cleanup-scanning"
-                    | "cleanup-filters",
+                    | "cleanup-filters" | "cleanup-details",
                 ) => {
                     self.active_tool = Tool::Cleanup;
                     self.cleanup
