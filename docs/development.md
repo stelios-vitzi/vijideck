@@ -44,6 +44,8 @@ Tests discover a real loopback listener and its owner, verify search, reject sel
 
 Cleanup visual previews use `VIJIDECK_PREVIEW_VIEW=cleanup`, `cleanup-disks`, `cleanup-scanning`, `cleanup-filters`, `cleanup-details`, or `cleanup-confirm`, with `VIJIDECK_PREVIEW_CLEANUP_ROOT` set to a small fixture directory for result views. Result views scan only that directory and never trigger deletion. The scanning preview simulates an in-progress timer over those results. They also support `VIJIDECK_PREVIEW_COMPACT=1`.
 
+The CPU trace needs an administrator terminal on Windows: `cargo test traces_a_pinned -- --ignored` pins a busy thread to one processor and checks that the trace names this process. Without permission, the regular tests check that the helper reports the refusal.
+
 Memory cleanup previews use `cleanup-memory`, `cleanup-memory-confirm`, or `cleanup-memory-empty`. They use synthetic data and never scan or end anything. Two ignored tests work on the real system: `cargo test print_real_scan -- --ignored --nocapture` lists what a scan finds without changing anything, and `cargo test finds_and_ends -- --ignored` starts a disposable orphan and ends it (needs Python on PATH).
 
 CI runs checks, tests, and native packaging on Windows and Linux for pull requests and uploads installable packages. Local verification on one OS does not validate the other platforms.

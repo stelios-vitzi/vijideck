@@ -101,8 +101,7 @@ impl Logs {
         }
         #[cfg(windows)]
         {
-            self.administrator_window =
-                unsafe { windows_sys::Win32::UI::Shell::IsUserAnAdmin() != 0 };
+            self.administrator_window = crate::elevation::is_elevated();
         }
     }
 

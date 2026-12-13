@@ -22,6 +22,8 @@ packages or an async runtime.
 | `docker_logs.rs`, `docker_terminal.rs` | Streaming logs and interactive terminal lifecycles |
 | `command.rs` | Bounded capture and deadlines for finite external commands |
 | `overview.rs`, `gpu.rs`, `volumes.rs` | Telemetry, hardware inventory, and shared volume policy |
+| `cpu_owners.rs`, `cpu_owners/` | Busiest process per logical processor: elevated context-switch trace helper on Windows, `/proc` estimate on Linux |
+| `elevation.rs` | Starting programs through the Windows shell, with the permission prompt where needed |
 | `processes.rs` | Process inventory, grouping, sorting, and process view |
 | `leftovers.rs`, `leftovers/native.rs` / `memory_ui.rs` | Orphaned process assessment, revalidated tree termination; window and private-memory probes per OS / the Memory page of Cleanup |
 | `profiler.rs`, `profiler/sampler.rs` / `profiler_ui.rs` | Session membership, statistics, Docker parsing and storage encoding; one-second sampling worker / picker, charts, members and saved sessions |

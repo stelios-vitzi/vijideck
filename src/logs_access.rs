@@ -38,16 +38,6 @@ fn parse_request(args: &[String]) -> Option<Request> {
 
 #[cfg(windows)]
 pub fn open_administrator_window(request: Request) -> Result<(), String> {
-    use std::{mem::size_of, os::windows::ffi::OsStrExt};
-    use windows_sys::Win32::{
-        Foundation::{ERROR_CANCELLED, GetLastError},
-        System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
-        UI::{
-            Shell::{SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW},
-            WindowsAndMessaging::SW_SHOWNORMAL,
-        },
-    };
-    let executable = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut args = vec![
         "--open-logs".into(),
         request.source.to_string(),
@@ -62,43 +52,15 @@ pub fn open_administrator_window(request: Request) -> Result<(), String> {
     if let Some((start, end)) = normalized.range {
         parameters.push_str(&format!(" {start} {end}"));
     }
-    let executable: Vec<u16> = executable
-        .as_os_str()
-        .encode_wide()
-        .chain(Some(0))
-        .collect();
-    let parameters: Vec<u16> = parameters.encode_utf16().chain(Some(0)).collect();
-    let verb: Vec<u16> = "runas".encode_utf16().chain(Some(0)).collect();
     // The user explicitly requests this separate administrator instance in the UI.
-    unsafe {
-        let initialized = CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32) >= 0;
-        let mut info: SHELLEXECUTEINFOW = std::mem::zeroed();
-        info.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
-        info.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
-        info.lpVerb = verb.as_ptr();
-        info.lpFile = executable.as_ptr();
-        info.lpParameters = parameters.as_ptr();
-        info.nShow = SW_SHOWNORMAL;
-        let result = ShellExecuteExW(&mut info);
-        let error = if result == 0 {
-            Some(GetLastError())
-        } else {
-            None
-        };
-        if initialized {
-            CoUninitialize();
+    crate::elevation::run_self(&parameters).map_err(|failure| match failure {
+        crate::elevation::Failure::Cancelled => {
+            "Administrator access was cancelled. You can keep using accessible logs.".into()
         }
-        match error {
-            None => Ok(()),
-            Some(ERROR_CANCELLED) => Err(
-                "Administrator access was cancelled. You can keep using accessible logs.".into(),
-            ),
-            Some(code) => Err(format!(
-                "Could not open an administrator window: {}",
-                std::io::Error::from_raw_os_error(code as i32)
-            )),
+        crate::elevation::Failure::Other(error) => {
+            format!("Could not open an administrator window: {error}")
         }
-    }
+    })
 }
 
 #[cfg(test)]

@@ -69,10 +69,12 @@ pub struct Overview {
     updated: Instant,
     host: String,
     os: String,
+    cpu_owners: crate::cpu_owners::Monitor,
 }
 
 impl Overview {
     pub fn new(ctx: egui::Context) -> Self {
+        let cpu_owners = crate::cpu_owners::Monitor::new(&ctx);
         let (tx, rx) = mpsc::sync_channel(1);
         let (hardware_tx, hardware_rx) = mpsc::channel();
         std::thread::Builder::new()
@@ -175,10 +177,14 @@ impl Overview {
             os: System::long_os_version()
                 .or_else(System::name)
                 .unwrap_or_else(|| std::env::consts::OS.into()),
+            cpu_owners,
         }
     }
 
-    pub fn poll(&mut self) {
+    /// `visible` tells whether the Overview page is on screen.
+    pub fn poll(&mut self, visible: bool) {
+        self.cpu_owners.set_visible(visible);
+        self.cpu_owners.poll();
         while let Ok(sample) = self.rx.try_recv() {
             self.history.push_back(sample.cpu);
             if self.history.len() > 60 {
@@ -348,7 +354,8 @@ impl Overview {
     }
 
     /// Draws the overview. Returns the Cleanup page the user asks to open.
-    pub fn show(&self, ctx: &egui::Context) -> Option<Page> {
+    pub fn show(&mut self, ctx: &egui::Context) -> Option<Page> {
+        let mut find_owners = false;
         let mut open_cleanup = false;
         let mut open_memory = false;
         egui::CentralPanel::default().frame(page_frame(ctx)).show(ctx, |ui| {
@@ -372,7 +379,7 @@ impl Overview {
                 ui.add_space(40.0);
                 open_memory |= insight(ui, s);
                 ui.add_space(36.0);
-                threads(ui, &s.threads);
+                find_owners |= threads(ui, &s.threads, &self.cpu_owners);
                 ui.add_space(64.0);
                 let wide = ui.available_width() >= 900.0;
                 if wide {
@@ -416,6 +423,9 @@ impl Overview {
                 ui.add_space(40.0);
             }));
         });
+        if find_owners {
+            self.cpu_owners.start(ctx);
+        }
         if open_memory {
             Some(Page::Memory)
         } else {
@@ -856,11 +866,18 @@ fn cleanup_link(ui: &mut egui::Ui, text: &str, hint: &str) -> bool {
 }
 
 /// Current usage of every logical processor: a bar with its percentage below.
-fn threads(ui: &mut egui::Ui, usage: &[f32]) {
+/// Returns `true` when the user asks to find the processes using them.
+fn threads(ui: &mut egui::Ui, usage: &[f32], owners: &crate::cpu_owners::Monitor) -> bool {
     const BAR: f32 = 32.0;
     if usage.is_empty() {
-        return;
+        return false;
     }
+    let mut clicked = false;
+    let sense = if owners.can_start() {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
+    };
     ui.vertical_centered(|ui| {
         caption(ui, &format!("CPU usage by thread · {}", usage.len()));
     });
@@ -874,8 +891,7 @@ fn threads(ui: &mut egui::Ui, usage: &[f32]) {
             ui.add_space(indent);
             for (column, &value) in chunk.iter().enumerate() {
                 let value = value.clamp(0.0, 100.0);
-                let (rect, response) =
-                    ui.allocate_exact_size(egui::vec2(cell, BAR + 18.0), egui::Sense::hover());
+                let (rect, response) = ui.allocate_exact_size(egui::vec2(cell, BAR + 18.0), sense);
                 let track = egui::Rect::from_min_size(rect.min, egui::vec2(cell, BAR));
                 let fill = track.with_min_y(track.bottom() - BAR * value / 100.0);
                 let color = gauge_color(Some(value), G_CPU);
@@ -889,14 +905,20 @@ fn threads(ui: &mut egui::Ui, usage: &[f32]) {
                     egui::FontId::monospace(10.0),
                     if value >= 80.0 { WARNING } else { MUTED },
                 );
-                let label = format!("Thread {}: {value:.1}%", row * columns + column + 1);
+                let processor = row * columns + column;
+                let mut label = format!("Thread {}: {value:.1}%", processor + 1);
+                if let Some(owner) = owners.describe(processor) {
+                    label.push('\n');
+                    label.push_str(&owner);
+                }
                 response.widget_info(|| {
                     egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &label)
                 });
-                response.on_hover_text(&label);
+                clicked |= response.on_hover_text(&label).clicked();
             }
         });
     }
+    clicked
 }
 
 const THREAD_GAP: f32 = 4.0;

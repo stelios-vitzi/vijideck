@@ -493,7 +493,8 @@ impl eframe::App for VijiDeck {
         if let Some(cleanup) = &mut self.cleanup {
             cleanup.poll();
         }
-        self.overview.poll();
+        self.overview
+            .poll(self.active_tool == Tool::Overview && !self.background.compact);
         while let Some(result) = crate::worker::receive(&self.rx) {
             let event = match result {
                 Ok(event) => event,

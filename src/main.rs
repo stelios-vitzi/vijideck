@@ -5,10 +5,13 @@ mod background;
 mod cleanup;
 mod cleanup_ui;
 mod command;
+mod cpu_owners;
 mod docker;
 mod docker_logs;
 mod docker_resources;
 mod docker_terminal;
+#[cfg(windows)]
+mod elevation;
 mod environment;
 mod environment_catalog;
 mod environment_icons;
@@ -48,6 +51,14 @@ fn main() -> eframe::Result {
         .is_some_and(|arg| arg == "--vijideck-apply-update")
     {
         update::run_helper(&args[1..]);
+        return Ok(());
+    }
+    #[cfg(windows)]
+    if args
+        .first()
+        .is_some_and(|arg| arg == cpu_owners::HELPER_ARGUMENT)
+    {
+        cpu_owners::run_helper(&args[1..]);
         return Ok(());
     }
     let mut update_error = None;
