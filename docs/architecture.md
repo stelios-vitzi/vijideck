@@ -23,6 +23,8 @@ packages or an async runtime.
 | `command.rs` | Bounded capture and deadlines for finite external commands |
 | `overview.rs`, `gpu.rs`, `volumes.rs` | Telemetry, hardware inventory, and shared volume policy |
 | `cpu_owners.rs`, `cpu_owners/` | Busiest process per logical processor: elevated context-switch trace helper on Windows, `/proc` estimate on Linux |
+| `drivers.rs`, `drivers/` / `drivers_ui.rs` | Driver and firmware inventory, platform and vendor update sources, version matching / the Drivers page and its saved list |
+| `drivers/install.rs` | Windows only: checked vendor downloads, and the elevated helper that installs Windows Update packages by identity |
 | `elevation.rs` | Starting programs through the Windows shell, with the permission prompt where needed |
 | `processes.rs` | Process inventory, grouping, sorting, and process view |
 | `leftovers.rs`, `leftovers/native.rs` / `memory_ui.rs` | Orphaned process assessment, revalidated tree termination; window and private-memory probes per OS / the Memory page of Cleanup |

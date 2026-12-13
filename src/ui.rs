@@ -372,6 +372,7 @@ pub fn disk_glyph(p: &egui::Painter, rect: egui::Rect, color: Color32) {
 pub enum Glyph {
     Overview,
     Computer,
+    Drivers,
     Ports,
     Processes,
     Profiler,
@@ -414,6 +415,17 @@ impl Glyph {
                 frame(15.0, 10.0, -1.5, 1.5);
                 line(&[(0.0, 3.5), (0.0, 6.0)]);
                 line(&[(-3.5, 6.0), (3.5, 6.0)]);
+            }
+            Self::Drivers => {
+                // Chip with two pins on each side.
+                frame(9.0, 9.0, 0.0, 1.5);
+                p.circle_filled(center, 1.4, color);
+                for offset in [-2.2, 2.2] {
+                    for side in [-1.0, 1.0] {
+                        line(&[(offset, 4.5 * side), (offset, 7.0 * side)]);
+                        line(&[(4.5 * side, offset), (7.0 * side, offset)]);
+                    }
+                }
             }
             Self::Ports => {
                 let nodes = [(0.0, -5.5), (-5.2, 4.2), (5.2, 4.2)];
@@ -492,10 +504,10 @@ impl Glyph {
 
 pub fn nav_item(ui: &mut egui::Ui, glyph: Glyph, label: &str, selected: bool) -> egui::Response {
     // Short windows tighten rows so every tool and the rail footer fit.
-    let height = if ui.ctx().content_rect().height() < 660.0 {
-        30.0
-    } else {
-        36.0
+    let height = match ui.ctx().content_rect().height() {
+        ..620.0 => 27.0,
+        620.0..660.0 => 30.0,
+        _ => 36.0,
     };
     let (rect, response) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), height),

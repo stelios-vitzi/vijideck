@@ -32,6 +32,7 @@ pub struct VijiDeck {
     processes: crate::processes::Processes,
     profiler: crate::profiler_ui::Profiler,
     overview: crate::overview::Overview,
+    drivers: crate::drivers_ui::Drivers,
     cleanup: Option<crate::cleanup_ui::Cleanup>,
     logs: crate::logs_ui::Logs,
     environment: crate::environment::Environment,
@@ -128,6 +129,7 @@ impl VijiDeck {
             processes: crate::processes::Processes::new(cc.egui_ctx.clone()),
             profiler: crate::profiler_ui::Profiler::new(cc.egui_ctx.clone()),
             overview: crate::overview::Overview::new(cc.egui_ctx.clone()),
+            drivers: Default::default(),
             cleanup: None,
             logs: crate::logs_ui::Logs::new(),
             environment: crate::environment::Environment::new(),
@@ -181,6 +183,13 @@ impl VijiDeck {
                     self.active_tool = Tool::Profiler;
                     self.profiler
                         .preview(view == "profiler-picker", view == "profiler-details");
+                }
+                Ok(
+                    view @ ("drivers" | "drivers-first" | "drivers-updates" | "drivers-confirm"
+                    | "drivers-installed"),
+                ) => {
+                    self.active_tool = Tool::Drivers;
+                    self.drivers.preview(view);
                 }
                 Ok("environment") => self.active_tool = Tool::Environment,
                 Ok("docker") => self.active_tool = Tool::Docker,
@@ -489,6 +498,7 @@ impl eframe::App for VijiDeck {
         }
         self.docker.poll();
         self.services.poll();
+        self.drivers.poll();
         self.profiler.poll();
         if let Some(cleanup) = &mut self.cleanup {
             cleanup.poll();
@@ -555,6 +565,7 @@ impl eframe::App for VijiDeck {
             Tool::Profiler => self.profiler.show(ctx),
             Tool::Logs => self.logs.show(ctx),
             Tool::Computer => self.overview.show_computer(ctx),
+            Tool::Drivers => self.drivers.show(ctx),
             Tool::Overview => {
                 if let Some(page) = self.overview.show(ctx) {
                     self.active_tool = Tool::Cleanup;

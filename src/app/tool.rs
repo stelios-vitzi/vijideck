@@ -7,6 +7,7 @@ pub(super) enum Tool {
     Cleanup,
     Overview,
     Computer,
+    Drivers,
     Logs,
     Processes,
     Profiler,
@@ -17,9 +18,10 @@ pub(super) enum Tool {
 
 impl Tool {
     /// Navigation order of the rail.
-    pub(super) const ALL: [Self; 10] = [
+    pub(super) const ALL: [Self; 11] = [
         Self::Overview,
         Self::Computer,
+        Self::Drivers,
         Self::Ports,
         Self::Processes,
         Self::Profiler,
@@ -37,6 +39,7 @@ impl Tool {
             Self::Cleanup => "Cleanup",
             Self::Overview => "Overview",
             Self::Computer => "Computer",
+            Self::Drivers => "Drivers",
             Self::Logs => "Logs",
             Self::Processes => "Processes",
             Self::Profiler => "Profiler",
@@ -53,6 +56,7 @@ impl Tool {
             Self::Cleanup => "Disk and memory cleanup",
             Self::Overview => "System overview",
             Self::Computer => "Hardware inventory",
+            Self::Drivers => "Driver, BIOS and system updates",
             Self::Logs => "System logs",
             Self::Processes => "Process manager",
             Self::Profiler => "Resource profiler",
@@ -69,6 +73,7 @@ impl Tool {
             Self::Cleanup => Glyph::Cleanup,
             Self::Overview => Glyph::Overview,
             Self::Computer => Glyph::Computer,
+            Self::Drivers => Glyph::Drivers,
             Self::Logs => Glyph::Logs,
             Self::Processes => Glyph::Processes,
             Self::Profiler => Glyph::Profiler,

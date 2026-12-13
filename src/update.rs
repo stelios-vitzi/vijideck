@@ -106,7 +106,7 @@ fn newer(version: &str, current: &str) -> bool {
         (Some(next), Some(installed)) if next > installed || (next == installed && !prerelease.is_empty()))
 }
 
-fn fetch(url: &str, timeout: u64, accept: &str) -> Result<ureq::Body, String> {
+pub(crate) fn fetch(url: &str, timeout: u64, accept: &str) -> Result<ureq::Body, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .https_only(true)
         .max_redirects(5)
@@ -240,7 +240,7 @@ fn verify(path: &Path, expected: &str) -> Result<(), String> {
     }
 }
 
-fn sha256(path: &Path) -> Result<String, String> {
+pub(crate) fn sha256(path: &Path) -> Result<String, String> {
     let mut hasher = Sha256::new();
     let mut file = fs::File::open(path).map_err(|error| error.to_string())?;
     io::copy(&mut file, &mut hasher).map_err(|error| error.to_string())?;

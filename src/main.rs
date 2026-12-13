@@ -10,6 +10,8 @@ mod docker;
 mod docker_logs;
 mod docker_resources;
 mod docker_terminal;
+mod drivers;
+mod drivers_ui;
 #[cfg(windows)]
 mod elevation;
 mod environment;
@@ -60,6 +62,13 @@ fn main() -> eframe::Result {
     {
         cpu_owners::run_helper(&args[1..]);
         return Ok(());
+    }
+    #[cfg(windows)]
+    if args
+        .first()
+        .is_some_and(|arg| arg == drivers::HELPER_ARGUMENT)
+    {
+        std::process::exit(drivers::run_helper(&args[1..]));
     }
     let mut update_error = None;
     if let [command, id, error] = args.as_slice()

@@ -24,7 +24,43 @@ The app opens on **Overview**. The numbered navigation rail on the left lists ev
 - Processor details show the model, physical cores, logical processors, and OS-reported frequency. Mounted volumes show their name, mount point, storage type, filesystem, capacity, and free space.
 - On Windows, a separate, hidden PowerShell process makes fixed, read-only CIM queries for computer model, motherboard, graphics adapters and drivers, RAM modules, physical drives, firmware, displays, audio devices, physical network adapters, battery, keyboards, and pointing devices. Inventory is collected at launch with a 25-second timeout. These queries do not elevate permissions. Restricted or missing details are marked unavailable or not reported.
 - macOS/Linux show portable telemetry and kernel/architecture details; extended device inventory and GPU utilization are currently Windows-only. VRAM usage and fan speeds are not collected. Temperature availability depends on OS and drivers. Memory totals represent usable memory. Network rates include virtual and loopback interfaces and do not measure internet connection speed.
-- The overview scrolls to the complete inventory and network list, and adapts its processor/storage layout at the minimum window size. No hardware data is sent anywhere.
+- The overview scrolls to the complete inventory and network list, and adapts its processor/storage layout at the minimum window size. Overview and Computer send no hardware data anywhere; see [Drivers](#drivers) for what its update check sends.
+
+## Drivers
+
+**Drivers** lists the installed drivers, the board, and the BIOS version. The first time, select **Check now**: VijiDeck reads the drivers, then goes online and groups the updates it finds into BIOS and firmware, operating system, and drivers. The driver list is saved on this computer, so later launches show it at once with the time it was read. **Check for updates** reads the drivers again and looks online.
+
+| Source | What it covers | What is sent |
+| --- | --- | --- |
+| Windows Update | Windows updates, drivers, and firmware from many laptop makers | Windows' own update request |
+| ASUS (ASUS boards) | Stable BIOS versions, and LAN, Wi-Fi, Bluetooth, audio, and AMD chipset drivers | The board model |
+| NVIDIA (Windows, NVIDIA cards) | The newest certified driver for the card | NVIDIA's product number for the card |
+| fwupd and the package manager (Linux) | BIOS and device firmware; package updates | Nothing extra |
+| Software Update (macOS) | macOS, including its drivers and firmware | Apple's own update request |
+
+### Installing updates on Windows
+
+**Update now** installs one update and **Update all** installs the regular ones, after a confirmation and the Windows permission prompt. VijiDeck then checks again, so the list shows what changed. It never restarts the computer, but tells you when a restart is needed.
+
+| Update | What happens |
+| --- | --- |
+| Windows Update | Windows downloads, checks, and installs it |
+| NVIDIA | VijiDeck downloads the driver, checks NVIDIA's signature, and installs it without further questions |
+| ASUS drivers | VijiDeck downloads the package, checks it against ASUS's published checksum and the signature of its setup, and opens that setup for you to finish |
+
+- BIOS updates from board makers are never installed, because an interrupted one can stop the computer from starting. Their button opens the maker's page.
+- **Update all** leaves out firmware, and offers that are older than the installed driver or for a device that is not connected.
+- ASUS files without a published checksum only have a link. **Open** always leads to the original source.
+- Downloads can be cancelled; a running installation cannot. Downloaded files are removed afterwards. ASUS packages stay until the next installation after a day, because their setup can keep running.
+- On Linux and macOS, rows copy a command or open Software Update.
+
+### What to know about the results
+
+- AMD and Intel graphics and other board or laptop makers have no list that VijiDeck can read. They appear under **Check by hand** with a link.
+- ASUS lists one download for several chips. VijiDeck skips downloads that name a different chip and shows the download's name, so you can compare it with your device.
+- A driver offer that is older than the installed one, or for a device that is not connected, is marked.
+- If a source does not answer, a warning says so. An empty list then does not mean that everything is up to date.
+- On Linux, package updates come from the lists already on the computer. The copied command refreshes them first where the package manager needs it.
 
 ## Process groups and mounted volumes
 
