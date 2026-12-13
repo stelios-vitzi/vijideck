@@ -1,4 +1,5 @@
 use crate::{
+    processes::{Page, page_tabs},
     services::{self, Action, Request, Scope, Service},
     ui::*,
 };
@@ -126,7 +127,7 @@ impl Services {
         }
     }
 
-    pub fn show(&mut self, ctx: &egui::Context) {
+    pub fn show(&mut self, ctx: &egui::Context, page: &mut Page) {
         self.poll();
         if !self.scanned
             || (self.auto
@@ -166,6 +167,7 @@ impl Services {
         egui::CentralPanel::default()
             .frame(crate::ui::canvas(28))
             .show(ctx, |ui| {
+                page_tabs(ui, page);
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.heading("Services");

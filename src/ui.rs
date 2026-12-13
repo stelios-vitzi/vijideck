@@ -424,7 +424,6 @@ pub enum Glyph {
     Ports,
     Processes,
     Profiler,
-    Services,
     Docker,
     Cleanup,
     Environment,
@@ -516,17 +515,6 @@ impl Glyph {
                 line(&[(4.3, -3.6), (5.6, -4.9)]);
                 p.line_segment([dial, dial + Vec2::new(2.4, -2.6)], s);
                 p.circle_filled(dial, 1.1, color);
-            }
-            Self::Services => {
-                p.circle_stroke(center, 4.8, s);
-                p.circle_stroke(center, 1.8, s);
-                for i in 0..8 {
-                    let direction = Vec2::angled(PI / 4.0 * i as f32);
-                    p.line_segment(
-                        [center + direction * 4.8, center + direction * 7.0],
-                        Stroke::new(2.0_f32, color),
-                    );
-                }
             }
             Self::Docker => {
                 let r = 7.0;

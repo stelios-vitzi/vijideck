@@ -4,6 +4,7 @@ mod updates;
 
 use crate::{
     ports::{self, Snapshot, SocketKey, StopRequest},
+    processes::Page,
     ui::*,
 };
 use eframe::egui::{self, RichText, Stroke};
@@ -30,6 +31,7 @@ pub struct VijiDeck {
     active_tool: Tool,
     logs_only: bool,
     processes: crate::processes::Processes,
+    process_page: Page,
     profiler: crate::profiler_ui::Profiler,
     overview: crate::overview::Overview,
     drivers: crate::drivers_ui::Drivers,
@@ -129,6 +131,7 @@ impl VijiDeck {
             active_tool: Tool::Overview,
             logs_only: false,
             processes: crate::processes::Processes::new(cc.egui_ctx.clone()),
+            process_page: Default::default(),
             profiler: crate::profiler_ui::Profiler::new(cc.egui_ctx.clone()),
             overview: crate::overview::Overview::new(cc.egui_ctx.clone()),
             drivers: Default::default(),
@@ -208,9 +211,13 @@ impl VijiDeck {
                 }
                 Ok("environment") => self.active_tool = Tool::Environment,
                 Ok("docker") => self.active_tool = Tool::Docker,
-                Ok("services") => self.active_tool = Tool::Services,
+                Ok("services") => {
+                    self.active_tool = Tool::Processes;
+                    self.process_page = Page::Services;
+                }
                 Ok(view @ ("services-list" | "services-confirm" | "services-empty")) => {
-                    self.active_tool = Tool::Services;
+                    self.active_tool = Tool::Processes;
+                    self.process_page = Page::Services;
                     self.services
                         .preview(view == "services-confirm", view == "services-empty");
                 }
@@ -307,12 +314,14 @@ impl VijiDeck {
         // Let layout, modal sizing, worker results, and hover state settle.
         let ready = match self.active_tool {
             Tool::Environment => self.environment.preview_ready(),
-            Tool::Processes => self.processes.preview_ready(),
+            Tool::Processes => match self.process_page {
+                Page::Processes => self.processes.preview_ready(),
+                Page::Services => self.services.preview_ready(),
+            },
             Tool::Profiler => self.profiler.preview_ready(),
             Tool::Overview => self.overview.preview_ready(),
             Tool::Computer => self.overview.computer_preview_ready(),
             Tool::Logs => self.logs.preview_ready(),
-            Tool::Services => self.services.preview_ready(),
             #[cfg(windows)]
             Tool::Apps => self.apps.preview_ready(),
             _ => true,
@@ -578,9 +587,14 @@ impl eframe::App for VijiDeck {
         self.rail(ctx);
         match self.active_tool {
             Tool::Docker => self.docker.show(ctx),
-            Tool::Services => self.services.show(ctx),
             Tool::Environment => self.environment.show(ctx),
-            Tool::Processes => self.processes.show(ctx),
+            Tool::Processes => {
+                let page = &mut self.process_page;
+                match *page {
+                    Page::Processes => self.processes.show(ctx, page),
+                    Page::Services => self.services.show(ctx, page),
+                }
+            }
             Tool::Profiler => self.profiler.show(ctx),
             Tool::Logs => self.logs.show(ctx),
             Tool::Computer => self.overview.show_computer(ctx),

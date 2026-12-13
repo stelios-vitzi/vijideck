@@ -15,7 +15,6 @@ pub(super) enum Tool {
     Profiler,
     Environment,
     Docker,
-    Services,
 }
 
 impl Tool {
@@ -29,7 +28,6 @@ impl Tool {
         Self::Ports,
         Self::Processes,
         Self::Profiler,
-        Self::Services,
         Self::Docker,
         Self::Cleanup,
         Self::Environment,
@@ -51,7 +49,6 @@ impl Tool {
             Self::Profiler => "Profiler",
             Self::Environment => "Environment",
             Self::Docker => "Docker",
-            Self::Services => "Services",
         }
     }
 
@@ -66,11 +63,10 @@ impl Tool {
             #[cfg(windows)]
             Self::Apps => "Installed apps",
             Self::Logs => "System logs",
-            Self::Processes => "Process manager",
+            Self::Processes => "Processes and services",
             Self::Profiler => "Resource profiler",
             Self::Environment => "Developer environment",
             Self::Docker => "Docker containers",
-            Self::Services => "Services",
         }
     }
 
@@ -89,7 +85,6 @@ impl Tool {
             Self::Profiler => Glyph::Profiler,
             Self::Environment => Glyph::Environment,
             Self::Docker => Glyph::Docker,
-            Self::Services => Glyph::Services,
         }
     }
 }

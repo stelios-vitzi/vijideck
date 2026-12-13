@@ -161,7 +161,7 @@ Process identity uses PID plus the OS-reported start timestamp, whose precision 
 
 ## Services
 
-**Services** in the navigation rail opens the local service manager. Search matches names,
+The **Services** tab of **Processes** opens the local service manager. Search matches names,
 identifiers, descriptions, state, startup mode, and configuration/command. State
 and startup filters work together. Select a service to inspect its identifier,
 scope, process ID (when available), and configuration. Hover or focus the icon

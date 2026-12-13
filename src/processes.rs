@@ -9,6 +9,27 @@ use std::{
 };
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
+/// Tabs of the Processes tool.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Page {
+    #[default]
+    Processes,
+    Services,
+}
+
+/// Drawn by each page above its heading, so inspectors keep the full height.
+pub fn page_tabs(ui: &mut egui::Ui, page: &mut Page) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        for (target, label) in [(Page::Processes, "Processes"), (Page::Services, "Services")] {
+            if tab(ui, *page == target, label).clicked() {
+                *page = target;
+            }
+        }
+    });
+    ui.add_space(8.0);
+}
+
 #[derive(Clone)]
 struct Process {
     pid: u32,
@@ -164,7 +185,7 @@ impl Processes {
             self.busy = self.tx.send(Command::Scan).is_ok();
         }
     }
-    pub fn show(&mut self, ctx: &egui::Context) {
+    pub fn show(&mut self, ctx: &egui::Context, page: &mut Page) {
         while let Some(result) = crate::worker::receive(&self.rx) {
             let event = match result {
                 Ok(event) => event,
@@ -191,7 +212,8 @@ impl Processes {
         {
             self.refresh();
         }
-        egui::CentralPanel::default().frame(crate::ui::canvas(24)).show(ctx, |ui| {
+        egui::CentralPanel::default().frame(crate::ui::canvas(28)).show(ctx, |ui| {
+            page_tabs(ui, page);
             ui.heading("Processes");
             ui.label(RichText::new("Running applications and background processes").color(MUTED));
             ui.add_space(12.0);
@@ -726,7 +748,7 @@ mod tests {
             .into_iter()
             .enumerate()
         {
-            let output = ctx.run(frame(vec![]), |ctx| view.show(ctx));
+            let output = ctx.run(frame(vec![]), |ctx| view.show(ctx, &mut Page::default()));
             let pos = output
                 .shapes
                 .iter()
@@ -753,7 +775,7 @@ mod tests {
                                 modifiers: egui::Modifiers::NONE,
                             },
                         ]),
-                        |ctx| view.show(ctx),
+                        |ctx| view.show(ctx, &mut Page::default()),
                     );
                 }
                 assert_eq!(view.sort, column);
