@@ -1,10 +1,13 @@
 pub(crate) mod client;
 mod model;
 
-use self::model::{Action, Container, Request, display_rows};
-use crate::ui::*;
+use self::model::{Action, By, Container, Request, display_rows};
+use crate::{
+    table::{Col, Sort, Table},
+    ui::*,
+};
 use eframe::egui::{self, RichText};
-use egui_extras::{Column, TableBuilder};
+use egui_extras::Column;
 use std::{
     collections::HashSet,
     sync::mpsc::{self, Receiver},
@@ -33,6 +36,7 @@ pub struct Docker {
     last_scan: Instant,
     query: String,
     running_only: bool,
+    sort: Sort<By>,
     auto: bool,
     terminal_rx: Option<Receiver<Result<String, String>>>,
     mutating: bool,
@@ -62,6 +66,7 @@ impl Docker {
             last_scan: Instant::now(),
             query: String::new(),
             running_only: false,
+            sort: Sort::default(),
             auto: true,
             error: None,
             notice: None,
@@ -200,27 +205,21 @@ impl Docker {
             if let Some((notice, error)) = &self.notice { ui.colored_label(if *error { DANGER } else { ACCENT }, notice); }
             ui.add_space(8.0);
             rule(ui);
-            let rows = display_rows(&self.containers, &self.expanded, &self.query, self.running_only);
+            let rows = display_rows(&self.containers, &self.expanded, &self.query, self.running_only, self.sort);
             let busy = self.mutating || self.error.is_some() || self.confirmation.is_some();
             if rows.is_empty() {
                 ui.add_space(18.0);
                 ui.label(RichText::new(if !self.scanned { "Loading containers…" } else if self.error.is_some() { "Ensure Docker is running and your account can access the daemon. Refresh to retry." } else if self.containers.is_empty() { "No containers in the current Docker context." } else { "No containers match your filters." }).color(MUTED));
             }
-            egui::ScrollArea::horizontal().id_salt("docker_table_horizontal").auto_shrink([false, false]).show(ui, |ui| {
-                ui.set_min_width(ui.available_width().max(860.0));
-                TableBuilder::new(ui).id_salt("docker_table")
-                    .cell_layout(egui::Layout::left_to_right(egui::Align::Center)).striped(true)
-                    .column(Column::remainder().at_least(180.0))
-                    .column(Column::initial(150.0).resizable(true))
-                    .column(Column::initial(110.0).resizable(true))
-                    .column(Column::initial(140.0).resizable(true))
-                    .column(Column::exact(205.0))
-                    .header(32.0, |mut header| {
-                        for name in ["Name", "Image / service", "Status", "Ports", "Actions"] {
-                            header.col(|ui| { caption(ui, name); });
-                        }
-                    }).body(|body| {
-                        body.rows(48.0, rows.len(), |mut row| {
+            let columns = [
+                Col::new("Name", Column::remainder().at_least(180.0)).sort(By::Name),
+                Col::new("Image / service", Column::initial(150.0).resizable(true)).sort(By::Image),
+                Col::new("Status", Column::initial(110.0).resizable(true)).sort(By::Status),
+                Col::new("Ports", Column::initial(140.0).resizable(true)).sort(By::Ports),
+                Col::new("Actions", Column::exact(205.0)),
+            ];
+            let table = Table::new("docker_table", columns).min_width(860.0);
+            table.show(ui, &mut self.sort, 48.0, rows.len(), |mut row| {
                             let entry = &rows[row.index()];
                             row.col(|ui| {
                                 ui.push_id(&entry.key, |ui| {
@@ -269,8 +268,6 @@ impl Docker {
                                     }
                                 });
                             });
-                        });
-                    });
             });
         });
         if let Some(id) = open_terminal {

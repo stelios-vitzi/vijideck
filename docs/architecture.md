@@ -40,6 +40,7 @@ packages or an async runtime.
 | `services.rs`, `services/client/` / `services_ui.rs` | Service identities, capabilities and stale-state validation; bounded platform commands / service inventory, inspector and confirmations |
 | `startup.rs` / `startup_ui.rs` | Windows only: sign-in entries and their on/off switches, with an elevated helper for entries of all users / the Startup apps tab of Processes |
 | `storage.rs` | SQLite schema, preferences, and disposable discovery caches |
+| `table.rs` | The one table all pages use: sortable headers, striped rows, and a scroll bar beside the rows. Views pass columns and sorted rows |
 | `ui.rs` | Shared presentation primitives |
 | `xtask` | Native packaging, separate from runtime code |
 

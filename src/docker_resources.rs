@@ -1,6 +1,9 @@
-use crate::ui::*;
+use crate::{
+    table::{Col, Sort, Table, compare_text},
+    ui::*,
+};
 use eframe::egui::{self, RichText};
-use egui_extras::{Column, TableBuilder};
+use egui_extras::Column;
 use std::{
     sync::mpsc::{self, Receiver},
     time::{Duration, Instant},
@@ -82,6 +85,20 @@ fn parse(kind: Kind, text: &str) -> Result<Vec<Resource>, String> {
     Ok(rows)
 }
 
+/// Bytes in a size as Docker prints it, such as `1.2GB`.
+fn size(text: &str) -> f64 {
+    let unit = text.find(|c: char| c.is_ascii_alphabetic());
+    let (number, unit) = text.split_at(unit.unwrap_or(text.len()));
+    let factor = match unit.to_ascii_lowercase().as_str() {
+        "kb" => 1e3,
+        "mb" => 1e6,
+        "gb" => 1e9,
+        "tb" => 1e12,
+        _ => 1.0,
+    };
+    number.trim().parse().map_or(-1.0, |n: f64| n * factor)
+}
+
 pub struct Resources {
     kind: Kind,
     rows: Vec<Resource>,
@@ -89,6 +106,8 @@ pub struct Resources {
     loaded: bool,
     last_scan: Instant,
     query: String,
+    /// By position in the kind's fields.
+    sort: Sort<usize>,
     auto: bool,
     error: Option<String>,
 }
@@ -102,6 +121,7 @@ impl Resources {
             loaded: false,
             last_scan: Instant::now(),
             query: String::new(),
+            sort: Sort::default(),
             auto: true,
             error: None,
         }
@@ -181,11 +201,22 @@ impl Resources {
         rule(ui);
         let query = self.query.to_lowercase();
         let terms: Vec<_> = query.split_whitespace().collect();
-        let rows: Vec<_> = self
+        let mut rows: Vec<_> = self
             .rows
             .iter()
             .filter(|row| terms.iter().all(|word| row.search.contains(word)))
             .collect();
+        let by = self.sort.by;
+        let sizes = self.kind.fields()[by].0 == "Size";
+        // The inventory is in name order, which ties keep.
+        rows.sort_by(|a, b| {
+            let (a, b) = (&a.cells[by], &b.cells[by]);
+            self.sort.apply(if sizes {
+                size(a).total_cmp(&size(b))
+            } else {
+                compare_text(a, b)
+            })
+        });
         if rows.is_empty() {
             ui.add_space(18.0);
             let message = if !self.loaded {
@@ -200,43 +231,31 @@ impl Resources {
             };
             ui.label(RichText::new(message).color(MUTED));
         }
-        egui::ScrollArea::horizontal()
-            .id_salt(("docker_resources_horizontal", self.kind.label()))
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                ui.set_min_width(ui.available_width().max(760.0));
-                let mut table = TableBuilder::new(ui)
-                    .id_salt(("docker_resources", self.kind.label()))
-                    .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
-                    .striped(true)
-                    .column(Column::remainder().at_least(180.0));
-                for _ in 1..self.kind.fields().len() {
-                    table = table.column(Column::initial(150.0).resizable(true));
-                }
-                table
-                    .header(32.0, |mut header| {
-                        for (_, title) in self.kind.fields() {
-                            header.col(|ui| {
-                                caption(ui, title);
-                            });
-                        }
-                    })
-                    .body(|body| {
-                        body.rows(48.0, rows.len(), |mut row| {
-                            for (index, cell) in rows[row.index()].cells.iter().enumerate() {
-                                row.col(|ui| {
-                                    let text = RichText::new(cell).color(if index == 0 {
-                                        TEXT
-                                    } else {
-                                        MUTED
-                                    });
-                                    ui.add(egui::Label::new(text).truncate())
-                                        .on_hover_text(cell);
-                                });
-                            }
-                        });
-                    });
-            });
+        let fields = self.kind.fields().iter().enumerate();
+        let columns = fields.map(|(index, (key, title))| {
+            let width = if index == 0 {
+                Column::remainder().at_least(180.0)
+            } else {
+                Column::initial(150.0).resizable(true)
+            };
+            let column = Col::new(title, width);
+            if matches!(*key, "Size" | "CreatedAt") {
+                column.sort_desc(index)
+            } else {
+                column.sort(index)
+            }
+        });
+        let table = Table::new(("docker_resources", self.kind.label()), columns).min_width(760.0);
+        table.show(ui, &mut self.sort, 48.0, rows.len(), |mut row| {
+            for (index, cell) in rows[row.index()].cells.iter().enumerate() {
+                row.col(|ui| {
+                    let color = if index == 0 { TEXT } else { MUTED };
+                    let text = RichText::new(cell).color(color);
+                    ui.add(egui::Label::new(text).truncate())
+                        .on_hover_text(cell);
+                });
+            }
+        });
     }
 }
 
@@ -258,6 +277,13 @@ mod tests {
             &Kind::Images.args()[..4],
             ["image", "ls", "--all", "--no-trunc"]
         );
+    }
+
+    #[test]
+    fn reads_printed_sizes() {
+        assert_eq!(size("120MB"), 120e6);
+        assert!(size("1.2GB") > size("980MB") && size("980MB") > size("12.5kB"));
+        assert!(size("0B") > size("—"));
     }
 
     #[test]

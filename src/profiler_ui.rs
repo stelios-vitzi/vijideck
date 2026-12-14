@@ -6,10 +6,11 @@ use crate::{
         Sample, Saved, Session, Target,
         sampler::{self, Candidates, Command, Docker, Event, Request, Tick},
     },
+    table::{Col, Sort, Table, compare_text, scroll_beside},
     ui::*,
 };
 use eframe::egui::{self, Color32, RichText, Stroke};
-use egui_extras::{Column, TableBuilder};
+use egui_extras::Column;
 use std::{
     sync::mpsc::{Receiver, Sender},
     time::{Duration, Instant},
@@ -35,6 +36,14 @@ enum Status {
     Recording,
     Stopped,
     Ended(String),
+}
+
+/// Order of each table, by column position.
+struct Sorts {
+    candidates: Sort<usize>,
+    saved: Sort<usize>,
+    members: Sort<usize>,
+    containers: Sort<usize>,
 }
 
 struct Current {
@@ -84,6 +93,7 @@ pub struct Profiler {
     notice: Option<Result<String, String>>,
     current: Option<Current>,
     window: usize,
+    sorts: Sorts,
     saved: Vec<Saved>,
     saved_loaded: bool,
     job: Option<Receiver<Result<Stored, String>>>,
@@ -110,6 +120,12 @@ impl Profiler {
             notice: None,
             current: None,
             window: 1,
+            sorts: Sorts {
+                candidates: Sort::descending(2),
+                saved: Sort::descending(1),
+                members: Sort::descending(3),
+                containers: Sort::ascending(0),
+            },
             saved: Vec::new(),
             saved_loaded: false,
             job: None,
@@ -243,6 +259,7 @@ impl Profiler {
                     ui.label(RichText::new(text).color(color));
                 }
                 ui.add_space(8.0);
+                scroll_beside(ui);
                 let mut scroll = egui::ScrollArea::vertical()
                     .id_salt("profiler_scroll")
                     .auto_shrink([false, false]);
@@ -250,10 +267,15 @@ impl Profiler {
                     scroll = scroll.vertical_scroll_offset(offset);
                 }
                 scroll.show(ui, |ui| {
-                    ui.set_width(ui.available_width() - 8.0);
                     if let Some(current) = &self.current {
                         let idle = self.job.is_none() && !self.preview;
-                        Self::session_view(ui, current, &mut self.window, idle, &mut actions);
+                        Self::session_view(
+                            ui,
+                            current,
+                            (&mut self.window, &mut self.sorts),
+                            idle,
+                            &mut actions,
+                        );
                     } else {
                         self.picker_view(ui, &mut actions);
                         ui.add_space(36.0);
@@ -505,7 +527,7 @@ impl Profiler {
         });
         ui.add_space(8.0);
         let terms = self.query.trim().to_lowercase();
-        let rows: Vec<_> = self
+        let mut rows: Vec<_> = self
             .candidates
             .processes
             .iter()
@@ -517,8 +539,19 @@ impl Profiler {
                         .as_ref()
                         .is_some_and(|exe| exe.to_string_lossy().to_lowercase().contains(&terms))
             })
-            .take(MAX_PICKER_ROWS)
             .collect();
+        let sort = &mut self.sorts.candidates;
+        // Candidates are read busiest first, which ties keep.
+        rows.sort_by(|a, b| {
+            sort.apply(match sort.by {
+                0 => compare_text(&a.name, &b.name),
+                1 => a.pid.cmp(&b.pid),
+                3 => a.memory.cmp(&b.memory),
+                4 => a.descendants.cmp(&b.descendants),
+                _ => a.cpu.total_cmp(&b.cpu),
+            })
+        });
+        rows.truncate(MAX_PICKER_ROWS);
         if rows.is_empty() {
             caption(
                 ui,
@@ -530,63 +563,54 @@ impl Profiler {
             );
             return;
         }
-        TableBuilder::new(ui)
-            .id_salt("profiler_process_picker")
-            .vscroll(false)
-            .striped(true)
-            .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
-            .column(Column::remainder().at_least(160.0))
-            .column(Column::exact(70.0))
-            .column(Column::exact(70.0))
-            .column(Column::exact(90.0))
-            .column(Column::exact(80.0))
-            .column(Column::exact(80.0))
-            .header(28.0, |mut header| {
-                for name in ["Name", "PID", "CPU", "Memory", "Children", ""] {
-                    header.col(|ui| caption(ui, name));
-                }
-            })
-            .body(|body| {
-                body.rows(34.0, rows.len(), |mut row| {
-                    let p = rows[row.index()];
-                    row.col(|ui| {
-                        app_icons::program(ui, p.exe.as_deref(), &p.name, app_icons::SMALL);
-                        ui.add(egui::Label::new(&p.name).truncate()).on_hover_text(
-                            p.exe.as_ref().map_or_else(
-                                || "Executable path unavailable".into(),
-                                |exe| exe.display().to_string(),
-                            ),
-                        );
-                    });
-                    row.col(|ui| {
-                        ui.label(p.pid.to_string());
-                    });
-                    row.col(|ui| {
-                        ui.label(percent(f64::from(p.cpu)));
-                    });
-                    row.col(|ui| {
-                        ui.label(bytes(p.memory as f64));
-                    });
-                    row.col(|ui| {
-                        ui.label(p.descendants.to_string());
-                    });
-                    row.col(|ui| {
-                        if ui
-                            .add_enabled(!self.starting, egui::Button::new("Profile").small())
-                            .clicked()
-                        {
-                            actions.push(Action::Start(Request::Process {
-                                pid: p.pid,
-                                start: p.start,
-                                name: p.name.clone(),
-                            }));
-                        }
-                    });
-                });
+        let columns = [
+            Col::new("Name", Column::remainder().at_least(160.0)).sort(0),
+            Col::new("PID", Column::exact(70.0)).sort(1),
+            Col::new("CPU", Column::exact(70.0)).sort_desc(2),
+            Col::new("Memory", Column::exact(90.0)).sort_desc(3),
+            Col::new("Children", Column::exact(80.0)).sort_desc(4),
+            Col::new("", Column::exact(80.0)),
+        ];
+        let table = Table::new("profiler_process_picker", columns).embedded();
+        table.show(ui, sort, 34.0, rows.len(), |mut row| {
+            let p = rows[row.index()];
+            row.col(|ui| {
+                app_icons::program(ui, p.exe.as_deref(), &p.name, app_icons::SMALL);
+                ui.add(egui::Label::new(&p.name).truncate()).on_hover_text(
+                    p.exe.as_ref().map_or_else(
+                        || "Executable path unavailable".into(),
+                        |exe| exe.display().to_string(),
+                    ),
+                );
             });
+            row.col(|ui| {
+                ui.label(p.pid.to_string());
+            });
+            row.col(|ui| {
+                ui.label(percent(f64::from(p.cpu)));
+            });
+            row.col(|ui| {
+                ui.label(bytes(p.memory as f64));
+            });
+            row.col(|ui| {
+                ui.label(p.descendants.to_string());
+            });
+            row.col(|ui| {
+                if ui
+                    .add_enabled(!self.starting, egui::Button::new("Profile").small())
+                    .clicked()
+                {
+                    actions.push(Action::Start(Request::Process {
+                        pid: p.pid,
+                        start: p.start,
+                        name: p.name.clone(),
+                    }));
+                }
+            });
+        });
     }
 
-    fn saved_view(&self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+    fn saved_view(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
         eyebrow(ui, "Saved sessions");
         ui.add_space(6.0);
         if self.saved.is_empty() {
@@ -602,112 +626,105 @@ impl Profiler {
         }
         // Narrow windows keep the comparison columns and move the rest to hover.
         let wide = ui.available_width() >= 940.0;
-        let mut table = TableBuilder::new(ui)
-            .id_salt("profiler_saved")
-            .vscroll(false)
-            .striped(true)
-            .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
-            .column(Column::remainder().at_least(140.0));
-        if wide {
-            table = table.column(Column::exact(130.0));
-        }
-        table = table
-            .column(Column::exact(72.0))
-            .column(Column::exact(72.0))
-            .column(Column::exact(72.0))
-            .column(Column::exact(90.0));
-        if wide {
-            table = table
-                .column(Column::exact(90.0))
-                .column(Column::exact(90.0));
-        }
-        table
-            .column(Column::exact(150.0))
-            .header(28.0, |mut header| {
-                for (name, always) in [
-                    ("Session", true),
-                    ("Started", false),
-                    ("Duration", true),
-                    ("Avg CPU", true),
-                    ("Peak CPU", true),
-                    ("Peak memory", true),
-                    ("Read", false),
-                    ("Written", false),
-                    ("", true),
-                ] {
-                    if always || wide {
-                        header.col(|ui| caption(ui, name));
-                    }
-                }
+        let columns = [
+            Col::new("Session", Column::remainder().at_least(140.0)).sort(0),
+            Col::new("Started", Column::exact(130.0))
+                .sort_desc(1)
+                .show_if(wide),
+            Col::new("Duration", Column::exact(72.0)).sort_desc(2),
+            Col::new("Avg CPU", Column::exact(72.0)).sort_desc(3),
+            Col::new("Peak CPU", Column::exact(72.0)).sort_desc(4),
+            Col::new("Peak memory", Column::exact(90.0)).sort_desc(5),
+            Col::new("Read", Column::exact(90.0))
+                .sort_desc(6)
+                .show_if(wide),
+            Col::new("Written", Column::exact(90.0))
+                .sort_desc(7)
+                .show_if(wide),
+            Col::new("", Column::exact(150.0)),
+        ];
+        let sort = &mut self.sorts.saved;
+        let mut rows: Vec<_> = self.saved.iter().collect();
+        rows.sort_by(|a, b| {
+            let (x, y) = (&a.summary, &b.summary);
+            sort.apply(match sort.by {
+                0 => compare_text(&a.target.label(), &b.target.label()),
+                2 => x.duration.total_cmp(&y.duration),
+                3 => x.average_cpu().total_cmp(&y.average_cpu()),
+                4 => x.peak_cpu.total_cmp(&y.peak_cpu),
+                5 => x.peak_memory.cmp(&y.peak_memory),
+                6 => x.read_bytes.cmp(&y.read_bytes),
+                7 => x.write_bytes.cmp(&y.write_bytes),
+                _ => a.started.cmp(&b.started),
             })
-            .body(|body| {
-                body.rows(36.0, self.saved.len(), |mut row| {
-                    let saved = &self.saved[row.index()];
-                    let s = &saved.summary;
-                    row.col(|ui| {
-                        ui.add(egui::Label::new(saved.target.label()).truncate())
-                            .on_hover_text(format!(
-                                "{}\nStarted {}\nRead {} · Written {}",
-                                saved.target.detail(),
-                                started(saved.started),
-                                bytes(s.read_bytes as f64),
-                                bytes(s.write_bytes as f64)
-                            ));
-                    });
-                    if wide {
-                        row.col(|ui| {
-                            ui.label(started(saved.started));
-                        });
-                    }
-                    row.col(|ui| {
-                        ui.label(duration(s.duration));
-                    });
-                    row.col(|ui| {
-                        ui.label(percent(f64::from(s.average_cpu())));
-                    });
-                    row.col(|ui| {
-                        ui.label(percent(f64::from(s.peak_cpu)));
-                    });
-                    row.col(|ui| {
-                        ui.label(bytes(s.peak_memory as f64));
-                    });
-                    if wide {
-                        row.col(|ui| {
-                            ui.label(bytes(s.read_bytes as f64));
-                        });
-                        row.col(|ui| {
-                            ui.label(bytes(s.write_bytes as f64));
-                        });
-                    }
-                    row.col(|ui| {
-                        let idle = self.job.is_none();
-                        if ui
-                            .add_enabled(idle, egui::Button::new("Open").small())
-                            .clicked()
-                        {
-                            actions.push(Action::Open(saved.id));
-                        }
-                        if ui
-                            .add_enabled(
-                                idle,
-                                egui::Button::new(RichText::new("Delete").color(DANGER)).small(),
-                            )
-                            .clicked()
-                        {
-                            actions.push(Action::Delete(
-                                saved.id,
-                                format!("{} ({})", saved.target.label(), started(saved.started)),
-                            ));
-                        }
-                    });
-                });
+        });
+        let table = Table::new("profiler_saved", columns).embedded();
+        table.show(ui, sort, 36.0, rows.len(), |mut row| {
+            let saved = rows[row.index()];
+            let s = &saved.summary;
+            row.col(|ui| {
+                ui.add(egui::Label::new(saved.target.label()).truncate())
+                    .on_hover_text(format!(
+                        "{}\nStarted {}\nRead {} · Written {}",
+                        saved.target.detail(),
+                        started(saved.started),
+                        bytes(s.read_bytes as f64),
+                        bytes(s.write_bytes as f64)
+                    ));
             });
+            if wide {
+                row.col(|ui| {
+                    ui.label(started(saved.started));
+                });
+            }
+            row.col(|ui| {
+                ui.label(duration(s.duration));
+            });
+            row.col(|ui| {
+                ui.label(percent(f64::from(s.average_cpu())));
+            });
+            row.col(|ui| {
+                ui.label(percent(f64::from(s.peak_cpu)));
+            });
+            row.col(|ui| {
+                ui.label(bytes(s.peak_memory as f64));
+            });
+            if wide {
+                row.col(|ui| {
+                    ui.label(bytes(s.read_bytes as f64));
+                });
+                row.col(|ui| {
+                    ui.label(bytes(s.write_bytes as f64));
+                });
+            }
+            row.col(|ui| {
+                let idle = self.job.is_none();
+                if ui
+                    .add_enabled(idle, egui::Button::new("Open").small())
+                    .clicked()
+                {
+                    actions.push(Action::Open(saved.id));
+                }
+                if ui
+                    .add_enabled(
+                        idle,
+                        egui::Button::new(RichText::new("Delete").color(DANGER)).small(),
+                    )
+                    .clicked()
+                {
+                    actions.push(Action::Delete(
+                        saved.id,
+                        format!("{} ({})", saved.target.label(), started(saved.started)),
+                    ));
+                }
+            });
+        });
     }
 
     fn session_view(
         ui: &mut egui::Ui,
         current: &Current,
-        window: &mut usize,
+        (window, sorts): (&mut usize, &mut Sorts),
         idle: bool,
         actions: &mut Vec<Action>,
     ) {
@@ -828,7 +845,7 @@ impl Profiler {
         chart(ui, "disk", "Disk I/O", &samples, span, &disk, Axis::Rate);
         ui.add_space(32.0);
         match &current.tick {
-            Some(tick) => Self::live_details(ui, current, tick, project, actions),
+            Some(tick) => Self::live_details(ui, current, tick, project, sorts, actions),
             None if current.saved.is_some() => caption(
                 ui,
                 "Saved sessions keep their time series and totals. Process, port and container lists are available while recording.",
@@ -891,6 +908,7 @@ impl Profiler {
         current: &Current,
         tick: &Tick,
         project: bool,
+        sorts: &mut Sorts,
         actions: &mut Vec<Action>,
     ) {
         let live = current.status == Status::Recording;
@@ -927,86 +945,78 @@ impl Profiler {
             );
         } else {
             let mut members: Vec<_> = tick.members.iter().collect();
-            members.sort_by(|a, b| b.cpu.total_cmp(&a.cpu).then(b.memory.cmp(&a.memory)));
+            let sort = &mut sorts.members;
+            members.sort_by(|a, b| {
+                let order = sort.apply(match sort.by {
+                    0 => compare_text(&a.name, &b.name),
+                    1 => a.pid.cmp(&b.pid),
+                    2 => a.reason.label().cmp(b.reason.label()),
+                    4 => a.memory.cmp(&b.memory),
+                    5 => a.read_rate.total_cmp(&b.read_rate),
+                    6 => a.write_rate.total_cmp(&b.write_rate),
+                    _ => a.cpu.total_cmp(&b.cpu),
+                });
+                order.then(b.memory.cmp(&a.memory))
+            });
             members.truncate(MAX_PICKER_ROWS);
             // Disk rates move to the name tooltip in narrow windows.
             let wide = ui.available_width() >= 800.0;
-            let mut table = TableBuilder::new(ui)
-                .id_salt("profiler_members")
-                .vscroll(false)
-                .striped(true)
-                .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
-                .column(Column::remainder().at_least(120.0))
-                .column(Column::exact(70.0))
-                .column(Column::exact(140.0))
-                .column(Column::exact(70.0))
-                .column(Column::exact(90.0));
-            if wide {
-                table = table
-                    .column(Column::exact(90.0))
-                    .column(Column::exact(90.0));
-            }
-            table
-                .column(Column::exact(80.0))
-                .header(28.0, |mut header| {
-                    for (name, always) in [
-                        ("Name", true),
-                        ("PID", true),
-                        ("Matched by", true),
-                        ("CPU", true),
-                        ("Memory", true),
-                        ("Read", false),
-                        ("Write", false),
-                        ("", true),
-                    ] {
-                        if always || wide {
-                            header.col(|ui| caption(ui, name));
-                        }
-                    }
-                })
-                .body(|body| {
-                    body.rows(32.0, members.len(), |mut row| {
-                        let m = members[row.index()];
-                        row.col(|ui| {
-                            app_icons::program(ui, m.exe.as_deref(), &m.name, app_icons::SMALL);
-                            ui.add(egui::Label::new(&m.name).truncate())
-                                .on_hover_text(format!(
-                                    "Disk read {} · write {}",
-                                    rate(m.read_rate),
-                                    rate(m.write_rate)
-                                ));
-                        });
-                        row.col(|ui| {
-                            ui.label(m.pid.to_string());
-                        });
-                        row.col(|ui| {
-                            ui.label(RichText::new(m.reason.label()).size(12.0).color(TEXT_2));
-                        });
-                        row.col(|ui| {
-                            ui.label(percent(f64::from(m.cpu)));
-                        });
-                        row.col(|ui| {
-                            ui.label(bytes(m.memory as f64));
-                        });
-                        if wide {
-                            row.col(|ui| {
-                                ui.label(rate(m.read_rate));
-                            });
-                            row.col(|ui| {
-                                ui.label(rate(m.write_rate));
-                            });
-                        }
-                        row.col(|ui| {
-                            if ui
-                                .add_enabled(live, egui::Button::new("Exclude").small())
-                                .on_hover_text("Stop sampling this process and its children")
-                                .clicked()
-                            {
-                                actions.push(Action::Exclude(m.pid, m.name.clone()));
-                            }
-                        });
-                    });
+            let columns = [
+                Col::new("Name", Column::remainder().at_least(120.0)).sort(0),
+                Col::new("PID", Column::exact(70.0)).sort(1),
+                Col::new("Matched by", Column::exact(140.0)).sort(2),
+                Col::new("CPU", Column::exact(70.0)).sort_desc(3),
+                Col::new("Memory", Column::exact(90.0)).sort_desc(4),
+                Col::new("Read", Column::exact(90.0))
+                    .sort_desc(5)
+                    .show_if(wide),
+                Col::new("Write", Column::exact(90.0))
+                    .sort_desc(6)
+                    .show_if(wide),
+                Col::new("", Column::exact(80.0)),
+            ];
+            let table = Table::new("profiler_members", columns).embedded();
+            table.show(ui, sort, 32.0, members.len(), |mut row| {
+                let m = members[row.index()];
+                row.col(|ui| {
+                    app_icons::program(ui, m.exe.as_deref(), &m.name, app_icons::SMALL);
+                    ui.add(egui::Label::new(&m.name).truncate())
+                        .on_hover_text(format!(
+                            "Disk read {} · write {}",
+                            rate(m.read_rate),
+                            rate(m.write_rate)
+                        ));
                 });
+                row.col(|ui| {
+                    ui.label(m.pid.to_string());
+                });
+                row.col(|ui| {
+                    ui.label(RichText::new(m.reason.label()).size(12.0).color(TEXT_2));
+                });
+                row.col(|ui| {
+                    ui.label(percent(f64::from(m.cpu)));
+                });
+                row.col(|ui| {
+                    ui.label(bytes(m.memory as f64));
+                });
+                if wide {
+                    row.col(|ui| {
+                        ui.label(rate(m.read_rate));
+                    });
+                    row.col(|ui| {
+                        ui.label(rate(m.write_rate));
+                    });
+                }
+                row.col(|ui| {
+                    if ui
+                        .add_enabled(live, egui::Button::new("Exclude").small())
+                        .on_hover_text("Stop sampling this process and its children")
+                        .clicked()
+                    {
+                        actions.push(Action::Exclude(m.pid, m.name.clone()));
+                    }
+                });
+            });
         }
         ui.add_space(28.0);
         eyebrow(ui, "Listening ports");
@@ -1055,41 +1065,43 @@ impl Profiler {
                 caption(ui, "No Compose containers were started from this folder.")
             }
             Docker::Ready => {
-                TableBuilder::new(ui)
-                    .id_salt("profiler_containers")
-                    .vscroll(false)
-                    .striped(true)
-                    .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
-                    .column(Column::remainder().at_least(160.0))
-                    .column(Column::exact(140.0))
-                    .column(Column::exact(90.0))
-                    .column(Column::exact(70.0))
-                    .column(Column::exact(90.0))
-                    .header(28.0, |mut header| {
-                        for name in ["Container", "Service", "State", "CPU", "Memory"] {
-                            header.col(|ui| caption(ui, name));
-                        }
+                let columns = [
+                    Col::new("Container", Column::remainder().at_least(160.0)).sort(0),
+                    Col::new("Service", Column::exact(140.0)).sort(1),
+                    Col::new("State", Column::exact(90.0)).sort(2),
+                    Col::new("CPU", Column::exact(70.0)).sort_desc(3),
+                    Col::new("Memory", Column::exact(90.0)).sort_desc(4),
+                ];
+                let sort = &mut sorts.containers;
+                let mut containers: Vec<_> = tick.containers.iter().collect();
+                containers.sort_by(|a, b| {
+                    sort.apply(match sort.by {
+                        1 => compare_text(&a.service, &b.service),
+                        2 => a.state.cmp(&b.state),
+                        3 => a.cpu.unwrap_or(-1.0).total_cmp(&b.cpu.unwrap_or(-1.0)),
+                        4 => a.memory.cmp(&b.memory),
+                        _ => compare_text(&a.name, &b.name),
                     })
-                    .body(|body| {
-                        body.rows(32.0, tick.containers.len(), |mut row| {
-                            let c = &tick.containers[row.index()];
-                            row.col(|ui| {
-                                ui.add(egui::Label::new(&c.name).truncate());
-                            });
-                            row.col(|ui| {
-                                ui.label(&c.service);
-                            });
-                            row.col(|ui| {
-                                ui.label(&c.state);
-                            });
-                            row.col(|ui| {
-                                ui.label(c.cpu.map_or("—".into(), |v| percent(f64::from(v))));
-                            });
-                            row.col(|ui| {
-                                ui.label(c.memory.map_or("—".into(), |v| bytes(v as f64)));
-                            });
-                        });
+                });
+                let table = Table::new("profiler_containers", columns).embedded();
+                table.show(ui, sort, 32.0, containers.len(), |mut row| {
+                    let c = containers[row.index()];
+                    row.col(|ui| {
+                        ui.add(egui::Label::new(&c.name).truncate());
                     });
+                    row.col(|ui| {
+                        ui.label(&c.service);
+                    });
+                    row.col(|ui| {
+                        ui.label(&c.state);
+                    });
+                    row.col(|ui| {
+                        ui.label(c.cpu.map_or("—".into(), |v| percent(f64::from(v))));
+                    });
+                    row.col(|ui| {
+                        ui.label(c.memory.map_or("—".into(), |v| bytes(v as f64)));
+                    });
+                });
                 ui.add_space(4.0);
                 caption(ui, "Container statistics refresh every 5 seconds.");
             }

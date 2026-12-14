@@ -185,7 +185,7 @@ impl Storage {
         if let Some(value @ 0..=2) = get("protocol")? {
             prefs.protocol = value as usize;
         }
-        if let Some(value @ 0..=3) = get("sort")? {
+        if let Some(value @ 0..=5) = get("sort")? {
             prefs.sort = value as usize;
         }
         if let Some(value @ 0..=1) = get("descending")? {

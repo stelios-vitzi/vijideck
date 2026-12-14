@@ -7,12 +7,13 @@ use crate::{
         title,
     },
     registry::native::Value,
+    table::{Col, Sort, Table},
     ui::*,
     worker,
 };
 use dialogs::{Dialog, Form};
 use eframe::egui::{self, RichText};
-use egui_extras::{Column, TableBuilder};
+use egui_extras::Column;
 use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
@@ -62,6 +63,14 @@ enum Pane {
     Values,
 }
 
+#[derive(Clone, Copy, Default, PartialEq)]
+enum By {
+    #[default]
+    Name,
+    Kind,
+    Data,
+}
+
 #[derive(Debug, PartialEq)]
 struct Row {
     key: Location,
@@ -84,6 +93,7 @@ enum Request {
     Select(Location),
     Go(Location, Option<String>),
     SelectValue(String),
+    Sort(Sort<By>),
     Ask(Form),
     Export(Location),
     SearchBelow(Location),
@@ -102,6 +112,8 @@ pub struct Regedit {
     reading: Job<Contents>,
     /// Name of the selected value.
     value: Option<String>,
+    /// Order of the values.
+    sort: Sort<By>,
     pane: Pane,
     address: String,
     going: Option<Going>,
@@ -136,6 +148,7 @@ impl Regedit {
             contents: None,
             reading: None,
             value: None,
+            sort: Sort::default(),
             pane: Pane::default(),
             address: String::new(),
             going: None,
@@ -412,6 +425,7 @@ impl Regedit {
                 self.value = Some(name);
                 self.pane = Pane::Values;
             }
+            Request::Sort(sort) => self.sort = sort,
             Request::Ask(form) => {
                 if self.task.is_none() {
                     self.dialog = Some(Dialog::new(form));
@@ -438,15 +452,26 @@ impl Regedit {
         }
     }
 
-    /// The values of the selected key. The first one is always the default value,
-    /// even when it is not set.
+    /// The values of the selected key as shown. They always include the default
+    /// value, as `None` when it is not set.
     fn values(&self) -> Vec<Option<&Value>> {
         let Some(Ok(contents)) = &self.contents else {
             return Vec::new();
         };
         let unset = contents.values.first().is_none_or(|v| !v.name.is_empty());
         let values = contents.values.iter().map(Some);
-        unset.then_some(None).into_iter().chain(values).collect()
+        let mut values: Vec<_> = unset.then_some(None).into_iter().chain(values).collect();
+        match self.sort.by {
+            // Read in this order, with the default value first.
+            By::Name => {}
+            By::Kind => values.sort_by_key(|value| data::kind_name(kind(*value))),
+            // Values can be large, so each preview is made once.
+            By::Data => values.sort_by_cached_key(|v| v.map(|v| data::preview(v).to_lowercase())),
+        }
+        if self.sort.descending {
+            values.reverse();
+        }
+        values
     }
 
     fn writable(&self) -> bool {
@@ -922,50 +947,44 @@ impl Regedit {
             let column = Column::initial(width).at_least(least);
             column.clip(true).resizable(true)
         };
-        TableBuilder::new(ui)
-            .id_salt("registry_values")
-            .striped(true)
-            .sense(egui::Sense::click())
-            .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
-            .column(column(name_width, 80.0))
-            .column(column(124.0, 60.0))
-            .column(Column::remainder().at_least(80.0).clip(true))
-            .header(28.0, |mut header| {
-                for label in ["NAME", "TYPE", "DATA"] {
-                    header.col(|ui| caption(ui, label));
-                }
-            })
-            .body(|body| {
-                body.rows(30.0, values.len(), |mut row| {
-                    let value = values[row.index()];
-                    let name = value.map_or("", |value| &value.name);
-                    row.set_selected(self.value.as_deref() == Some(name));
-                    let cell = |ui: &mut egui::Ui, text: RichText| {
-                        ui.add(egui::Label::new(text).truncate().selectable(false));
-                    };
-                    row.col(|ui| cell(ui, RichText::new(title(name)).color(TEXT)));
-                    row.col(|ui| {
-                        let kind = value.map_or(data::KINDS[0], |value| value.kind);
-                        let kind = RichText::new(data::kind_name(kind));
-                        cell(ui, kind.size(12.0).color(MUTED));
-                    });
-                    row.col(|ui| match value {
-                        Some(value) => {
-                            cell(ui, RichText::new(data::preview(value)).color(TEXT_2));
-                        }
-                        None => cell(ui, RichText::new("(not set)").color(MUTED)),
-                    });
-                    let response = row.response();
-                    response.context_menu(|ui| {
-                        request = request.take().or(self.value_menu(ui, value));
-                    });
-                    if response.double_clicked() && contents.writable {
-                        request = Some(self.edit(value));
-                    } else if response.clicked() || response.secondary_clicked() {
-                        request = Some(Request::SelectValue(name.to_owned()));
-                    }
-                });
+        let columns = [
+            Col::new("Name", column(name_width, 80.0)).sort(By::Name),
+            Col::new("Type", column(124.0, 60.0)).sort(By::Kind),
+            Col::new("Data", Column::remainder().at_least(80.0).clip(true)).sort(By::Data),
+        ];
+        let mut sort = self.sort;
+        let table = Table::new("registry_values", columns).clickable();
+        table.show(ui, &mut sort, 30.0, values.len(), |mut row| {
+            let value = values[row.index()];
+            let name = value.map_or("", |value| &value.name);
+            row.set_selected(self.value.as_deref() == Some(name));
+            let cell = |ui: &mut egui::Ui, text: RichText| {
+                ui.add(egui::Label::new(text).truncate().selectable(false));
+            };
+            row.col(|ui| cell(ui, RichText::new(title(name)).color(TEXT)));
+            row.col(|ui| {
+                let kind = RichText::new(data::kind_name(kind(value)));
+                cell(ui, kind.size(12.0).color(MUTED));
             });
+            row.col(|ui| match value {
+                Some(value) => {
+                    cell(ui, RichText::new(data::preview(value)).color(TEXT_2));
+                }
+                None => cell(ui, RichText::new("(not set)").color(MUTED)),
+            });
+            let response = row.response();
+            response.context_menu(|ui| {
+                request = request.take().or(self.value_menu(ui, value));
+            });
+            if response.double_clicked() && contents.writable {
+                request = Some(self.edit(value));
+            } else if response.clicked() || response.secondary_clicked() {
+                request = Some(Request::SelectValue(name.to_owned()));
+            }
+        });
+        if sort != self.sort {
+            request = Some(Request::Sort(sort));
+        }
         request
     }
 
@@ -1066,6 +1085,11 @@ impl Regedit {
         self.dialog = Some(Dialog::new(form));
         false
     }
+}
+
+/// An unset default value counts as text.
+fn kind(value: Option<&Value>) -> u32 {
+    value.map_or(data::KINDS[0], |value| value.kind)
 }
 
 fn new_menu(ui: &mut egui::Ui, key: &Location) -> Option<Request> {

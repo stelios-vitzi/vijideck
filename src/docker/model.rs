@@ -1,5 +1,9 @@
 //! Container inventory and pure Compose grouping rules. No UI or CLI dependencies.
-use std::collections::{BTreeMap, HashSet};
+use crate::table::{Sort, compare_text};
+use std::{
+    cmp::Ordering,
+    collections::{BTreeMap, HashSet},
+};
 
 pub(super) const FORMAT: &str = r#"{"id":{{json .ID}},"name":{{json .Names}},"image":{{json .Image}},"state":{{json .State}},"status":{{json .Status}},"ports":{{json .Ports}},"project":{{json (.Label "com.docker.compose.project")}},"service":{{json (.Label "com.docker.compose.service")}}}"#;
 
@@ -64,6 +68,26 @@ pub(super) fn parse(text: &str) -> Result<Vec<Container>, String> {
         .collect()
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) enum By {
+    #[default]
+    Name,
+    Image,
+    Status,
+    Ports,
+}
+
+/// The first published port, or the first exposed one.
+fn first_port(ports: &str) -> Option<u16> {
+    let first = ports.split(',').next()?;
+    let port = match first.split_once("->") {
+        Some((host, _)) => host.rsplit(':').next()?,
+        None => first,
+    };
+    let digits = port.split(|c: char| !c.is_ascii_digit()).next()?;
+    digits.parse().ok()
+}
+
 pub(super) struct DisplayRow {
     pub(super) key: String,
     pub(super) name: String,
@@ -73,11 +97,14 @@ pub(super) struct DisplayRow {
     pub(super) containers: Vec<Container>,
 }
 
+/// Projects come first. Sorting applies to projects, to the containers of each
+/// one, and to the containers without a project.
 pub(super) fn display_rows(
     containers: &[Container],
     expanded: &HashSet<String>,
     query: &str,
     running_only: bool,
+    sort: Sort<By>,
 ) -> Vec<DisplayRow> {
     let mut groups: BTreeMap<String, Vec<Container>> = BTreeMap::new();
     let mut standalone = Vec::new();
@@ -104,9 +131,29 @@ pub(super) fn display_rows(
         running: usize::from(container.state == "running"),
         containers: vec![container.clone()],
     };
+    let compare = |a: &Container, b: &Container| {
+        let name = a.name.cmp(&b.name).then(a.id.cmp(&b.id));
+        let order = match sort.by {
+            By::Name => name,
+            By::Image => compare_text(&a.image, &b.image),
+            By::Status => a.state.cmp(&b.state),
+            By::Ports => first_port(&a.ports).cmp(&first_port(&b.ports)),
+        };
+        sort.apply(order).then(name)
+    };
+    let mut groups: Vec<_> = groups.into_iter().collect();
+    // Projects have no image or ports of their own and stay in name order.
+    let running = |members: &[Container]| members.iter().filter(|c| c.state == "running").count();
+    groups.sort_by(|(a, first), (b, second)| {
+        sort.apply(match sort.by {
+            By::Name => a.cmp(b),
+            By::Status => running(first).cmp(&running(second)),
+            By::Image | By::Ports => Ordering::Equal,
+        })
+    });
     let mut rows = Vec::new();
     for (project, mut members) in groups {
-        members.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
+        members.sort_by(&compare);
         if !members.iter().any(&visible) {
             continue;
         }
@@ -115,10 +162,7 @@ pub(super) fn display_rows(
             name: project.clone(),
             project: true,
             child: false,
-            running: members
-                .iter()
-                .filter(|container| container.state == "running")
-                .count(),
+            running: running(&members),
             containers: members.clone(),
         });
         if expanded.contains(&project) {
@@ -130,7 +174,7 @@ pub(super) fn display_rows(
             );
         }
     }
-    standalone.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
+    standalone.sort_by(&compare);
     rows.extend(
         standalone
             .iter()
@@ -201,13 +245,13 @@ mod tests {
             make('c', "cache", "running", ""),
         ];
         let expanded = HashSet::from(["shop".into()]);
-        let rows = display_rows(&inventory, &expanded, "", false);
+        let rows = display_rows(&inventory, &expanded, "", false, Sort::default());
         assert_eq!(
             rows.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
             ["shop", "db", "web", "cache"]
         );
         assert!(rows[1].child);
-        let filtered = display_rows(&inventory, &expanded, "web", true);
+        let filtered = display_rows(&inventory, &expanded, "web", true, Sort::default());
         assert_eq!(filtered.len(), 2);
         assert_eq!(
             filtered[0].containers.len(),
@@ -216,11 +260,49 @@ mod tests {
         );
         inventory.reverse();
         assert_eq!(
-            display_rows(&inventory, &expanded, "", false)
+            display_rows(&inventory, &expanded, "", false, Sort::default())
                 .iter()
                 .map(|r| &r.key)
                 .collect::<Vec<_>>(),
             rows.iter().map(|r| &r.key).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn sorting_keeps_containers_under_their_project() {
+        let make = |id: char, name: &str, state: &str, ports: &str, project: &str| Container {
+            id: id.to_string().repeat(64),
+            name: name.into(),
+            image: name.into(),
+            state: state.into(),
+            status: state.into(),
+            ports: ports.into(),
+            project: project.into(),
+            service: String::new(),
+        };
+        let inventory = [
+            make('a', "web", "running", "0.0.0.0:8080->80/tcp", "shop"),
+            make('b', "db", "exited", "5432/tcp", "shop"),
+            make('c', "mail", "exited", "", "tools"),
+            make('d', "cache", "running", "[::]:443->443/tcp", ""),
+            make('e', "api", "exited", "127.0.0.1:9000->9000/tcp", ""),
+        ];
+        let expanded = HashSet::from(["shop".into()]);
+        let names = |sort| {
+            let rows = display_rows(&inventory, &expanded, "", false, sort);
+            rows.into_iter().map(|row| row.name).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names(Sort::descending(By::Name)),
+            ["tools", "shop", "web", "db", "cache", "api"]
+        );
+        assert_eq!(
+            names(Sort::ascending(By::Status)),
+            ["tools", "shop", "db", "web", "api", "cache"]
+        );
+        assert_eq!(
+            names(Sort::ascending(By::Ports)),
+            ["shop", "db", "web", "tools", "cache", "api"]
         );
     }
 

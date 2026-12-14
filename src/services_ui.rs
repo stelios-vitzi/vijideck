@@ -1,14 +1,23 @@
 use crate::{
     processes::{Page, page_tabs},
     services::{self, Action, Request, Scope, Service},
+    table::{Col, Sort, Table, compare_text},
     ui::*,
 };
 use eframe::egui::{self, RichText};
-use egui_extras::{Column, TableBuilder};
+use egui_extras::Column;
 use std::{
     sync::mpsc::{self, Receiver, TryRecvError},
     time::{Duration, Instant},
 };
+
+#[derive(Clone, Copy, Default, PartialEq)]
+enum By {
+    #[default]
+    Name,
+    State,
+    Startup,
+}
 
 struct Event {
     snapshot: Result<Vec<Service>, String>,
@@ -22,6 +31,7 @@ pub struct Services {
     query: String,
     state: usize,
     startup: usize,
+    sort: Sort<By>,
     auto: bool,
     scanned: bool,
     last_scan: Instant,
@@ -43,6 +53,7 @@ impl Services {
             query: String::new(),
             state: 0,
             startup: 0,
+            sort: Sort::default(),
             auto: true,
             scanned: false,
             last_scan: Instant::now(),
@@ -260,7 +271,7 @@ impl Services {
                     }
                 }
                 let query = self.query.trim().to_lowercase();
-                let rows: Vec<_> = self
+                let mut rows: Vec<_> = self
                     .services
                     .iter()
                     .filter(|service| {
@@ -285,6 +296,14 @@ impl Services {
                         state_match && startup_match && service.matches(&query)
                     })
                     .collect();
+                // Services are read in name order, which ties keep.
+                rows.sort_by(|a, b| {
+                    self.sort.apply(match self.sort.by {
+                        By::Name => compare_text(title(a), title(b)),
+                        By::State => compare_text(&a.state, &b.state),
+                        By::Startup => compare_text(&a.startup, &b.startup),
+                    })
+                });
                 ui.horizontal(|ui| {
                     caption(
                         ui,
@@ -309,95 +328,75 @@ impl Services {
                     );
                     return;
                 }
-                TableBuilder::new(ui)
-                    .id_salt("services-table")
-                    .striped(true)
-                    .resizable(false)
-                    .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
-                    .column(Column::remainder().at_least(120.0))
-                    .column(Column::exact(100.0))
-                    .column(Column::exact(100.0))
-                    .column(Column::exact(if cfg!(windows) { 174.0 } else { 138.0 }))
-                    .header(30.0, |mut header| {
-                        for label in ["SERVICE", "STATE", "STARTUP", "ACTIONS"] {
-                            header.col(|ui| caption(ui, label));
-                        }
-                    })
-                    .body(|body| {
-                        body.rows(44.0, rows.len(), |mut row| {
-                            let service = rows[row.index()];
-                            row.set_selected(self.selected.as_ref() == Some(&service.id));
-                            row.col(|ui| {
-                                let label = if service.name.is_empty() {
-                                    &service.id
-                                } else {
-                                    &service.name
-                                };
-                                if ui
-                                    .add(
-                                        egui::Button::selectable(
-                                            self.selected.as_ref() == Some(&service.id),
-                                            RichText::new(label).size(13.0),
-                                        )
-                                        .truncate(),
-                                    )
-                                    .on_hover_text(format!(
-                                        "{}\n{}",
-                                        service.id, service.description
-                                    ))
-                                    .clicked()
-                                {
-                                    self.selected = Some(service.id.clone());
-                                }
-                            });
-                            row.col(|ui| badge(ui, &service.state, state_color(service)));
-                            row.col(|ui| {
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(&service.startup).size(12.0).color(MUTED),
-                                    )
-                                    .truncate(),
+                let actions = if cfg!(windows) { 174.0 } else { 138.0 };
+                let columns = [
+                    Col::new("Service", Column::remainder().at_least(120.0)).sort(By::Name),
+                    Col::new("State", Column::exact(100.0)).sort(By::State),
+                    Col::new("Startup", Column::exact(100.0)).sort(By::Startup),
+                    Col::new("Actions", Column::exact(actions)),
+                ];
+                let table = Table::new("services-table", columns);
+                table.show(ui, &mut self.sort, 44.0, rows.len(), |mut row| {
+                    let service = rows[row.index()];
+                    row.set_selected(self.selected.as_ref() == Some(&service.id));
+                    row.col(|ui| {
+                        if ui
+                            .add(
+                                egui::Button::selectable(
+                                    self.selected.as_ref() == Some(&service.id),
+                                    RichText::new(title(service)).size(13.0),
                                 )
-                                .on_hover_text(&service.startup);
-                            });
-                            row.col(|ui| {
-                                ui.spacing_mut().item_spacing.x = 4.0;
-                                ui.spacing_mut().button_padding = egui::vec2(5.0, 4.0);
-                                ui.push_id(&service.id, |ui| {
-                                    let toggle = if service.allows(Action::Enable) {
-                                        Action::Enable
+                                .truncate(),
+                            )
+                            .on_hover_text(format!("{}\n{}", service.id, service.description))
+                            .clicked()
+                        {
+                            self.selected = Some(service.id.clone());
+                        }
+                    });
+                    row.col(|ui| badge(ui, &service.state, state_color(service)));
+                    row.col(|ui| {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(&service.startup).size(12.0).color(MUTED),
+                            )
+                            .truncate(),
+                        )
+                        .on_hover_text(&service.startup);
+                    });
+                    row.col(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        ui.spacing_mut().button_padding = egui::vec2(5.0, 4.0);
+                        ui.push_id(&service.id, |ui| {
+                            let toggle = if service.allows(Action::Enable) {
+                                Action::Enable
+                            } else {
+                                Action::Disable
+                            };
+                            for action in [Action::Start, Action::Stop, Action::Restart]
+                                .into_iter()
+                                .chain(if service.manager.supports(Action::Pause) {
+                                    Some(if service.runtime() == services::RuntimeState::Paused {
+                                        Action::Resume
                                     } else {
-                                        Action::Disable
-                                    };
-                                    for action in [Action::Start, Action::Stop, Action::Restart]
-                                        .into_iter()
-                                        .chain(if service.manager.supports(Action::Pause) {
-                                            Some(
-                                                if service.runtime()
-                                                    == services::RuntimeState::Paused
-                                                {
-                                                    Action::Resume
-                                                } else {
-                                                    Action::Pause
-                                                },
-                                            )
-                                        } else {
-                                            None
-                                        })
-                                        .chain(Some(toggle))
-                                    {
-                                        if action_button(ui, service, action, !busy).clicked() {
-                                            request = Some(Request {
-                                                scope: self.scope,
-                                                service: service.clone(),
-                                                action,
-                                            });
-                                        }
-                                    }
-                                });
-                            });
+                                        Action::Pause
+                                    })
+                                } else {
+                                    None
+                                })
+                                .chain(Some(toggle))
+                            {
+                                if action_button(ui, service, action, !busy).clicked() {
+                                    request = Some(Request {
+                                        scope: self.scope,
+                                        service: service.clone(),
+                                        action,
+                                    });
+                                }
+                            }
                         });
                     });
+                });
             });
         if let Some(request) = request {
             self.request(ctx, request);
@@ -540,6 +539,14 @@ impl Services {
     #[cfg(feature = "ui-preview")]
     pub fn preview_ready(&self) -> bool {
         self.scanned && self.pending.is_none()
+    }
+}
+
+fn title(service: &Service) -> &str {
+    if service.name.is_empty() {
+        &service.id
+    } else {
+        &service.name
     }
 }
 

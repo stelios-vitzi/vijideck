@@ -1,7 +1,10 @@
 //! Port-manager rendering and confirmation UI, owned by the application shell.
 use super::*;
-use crate::app_icons;
-use egui_extras::{Column, TableBuilder};
+use crate::{
+    app_icons,
+    table::{Col, Table, compare_text},
+};
+use egui_extras::Column;
 
 fn process_icon(ui: &mut egui::Ui, process: Option<&ports::Process>, size: f32) {
     let (file, name) = process.map_or(("", ""), |p| (p.executable.as_str(), p.name.as_str()));
@@ -361,7 +364,7 @@ impl VijiDeck {
             })
             .collect();
         rows.sort_by(|a, b| {
-            let order = match self.sort {
+            let order = match self.sort.by {
                 1 => a.key.protocol.cmp(b.key.protocol),
                 2 => a.key.pid.cmp(&b.key.pid),
                 3 => {
@@ -372,15 +375,13 @@ impl VijiDeck {
                             .map(|p| p.name.as_str())
                             .unwrap_or("")
                     };
-                    name(a).cmp(name(b))
+                    compare_text(name(a), name(b))
                 }
+                4 => a.key.local.ip().cmp(&b.key.local.ip()),
+                5 => a.state.cmp(&b.state),
                 _ => a.key.local.port().cmp(&b.key.local.port()),
             };
-            if self.descending {
-                order.reverse()
-            } else {
-                order
-            }
+            self.sort.apply(order)
         });
         ui.horizontal(|ui| {
             caption(ui, &format!("{} socket entries", rows.len()));
@@ -414,196 +415,143 @@ impl VijiDeck {
         }
         let wide = ui.available_width() > 680.0;
         let compact = ui.available_width() < 560.0;
-        let mut table = TableBuilder::new(ui)
-            .id_salt("ports_table")
-            .striped(true)
-            .resizable(false)
-            .sense(egui::Sense::click())
-            .column(Column::exact(if compact { 52.0 } else { 65.0 }))
-            .column(Column::exact(if compact { 44.0 } else { 52.0 }))
-            .column(Column::exact(if compact { 50.0 } else { 62.0 }))
-            .column(Column::remainder().at_least(80.0));
-        if wide {
-            table = table.column(Column::exact(150.0));
-        }
-        table
-            .column(Column::exact(if compact { 78.0 } else { 91.0 }))
-            .header(34.0, |mut header| {
-                for (i, name) in ["PORT", "TYPE", "PID", "PROCESS"].iter().enumerate() {
-                    header.col(|ui| {
-                        ui.spacing_mut().button_padding = egui::vec2(0.0, 3.0);
-                        let text = format!(
-                            "{name}{}",
-                            if self.sort == i {
-                                if self.descending { " -" } else { " +" }
-                            } else {
-                                ""
-                            }
+        let width = |normal, small| Column::exact(if compact { small } else { normal });
+        let columns = [
+            Col::new("Port", width(65.0, 52.0)).sort(0),
+            Col::new("Type", width(52.0, 44.0)).sort(1),
+            Col::new("PID", width(62.0, 50.0)).sort(2),
+            Col::new("Process", Column::remainder().at_least(80.0)).sort(3),
+            Col::new("Bind address", Column::exact(150.0))
+                .sort(4)
+                .show_if(wide),
+            Col::new("State", width(91.0, 78.0)).sort(5),
+        ];
+        let table = Table::new("ports_table", columns).clickable();
+        table.show(ui, &mut self.sort, 42.0, rows.len(), |mut row| {
+            let port = rows[row.index()];
+            let selected = self.selected.as_ref() == Some(&port.key);
+            row.set_selected(selected);
+            let process = port.key.pid.and_then(|id| self.snapshot.processes.get(&id));
+            row.col(|ui| {
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    let rect = ui.max_rect();
+                    if selected {
+                        ui.painter().vline(
+                            rect.left(),
+                            rect.y_range(),
+                            Stroke::new(2.0_f32, ACCENT),
                         );
-                        if ui
-                            .add(
-                                egui::Button::new(
-                                    RichText::new(text).size(10.0).color(if self.sort == i {
-                                        ACCENT
-                                    } else {
-                                        MUTED
-                                    }),
-                                )
-                                .frame(false),
-                            )
-                            .on_hover_text("Sort; click again to reverse")
-                            .clicked()
-                        {
-                            if self.sort == i {
-                                self.descending = !self.descending;
-                            } else {
-                                self.sort = i;
-                                self.descending = false;
-                            }
-                        }
-                    });
-                }
-                if wide {
-                    header.col(|ui| {
-                        caption(ui, "BIND ADDRESS");
-                    });
-                }
-                header.col(|ui| {
-                    caption(ui, "STATE");
+                    }
+                    ui.add_space(2.0);
+                    ui.label(
+                        RichText::new(port.key.local.port().to_string())
+                            .monospace()
+                            .size(14.0)
+                            .color(if selected { ACCENT } else { TEXT }),
+                    );
                 });
-            })
-            .body(|body| {
-                body.rows(42.0, rows.len(), |mut row| {
-                    let port = rows[row.index()];
-                    let selected = self.selected.as_ref() == Some(&port.key);
-                    row.set_selected(selected);
-                    let process = port.key.pid.and_then(|id| self.snapshot.processes.get(&id));
-                    row.col(|ui| {
-                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            let rect = ui.max_rect();
-                            if selected {
-                                ui.painter().vline(
-                                    rect.left(),
-                                    rect.y_range(),
-                                    Stroke::new(2.0_f32, ACCENT),
-                                );
-                            }
-                            ui.add_space(2.0);
-                            ui.label(
-                                RichText::new(port.key.local.port().to_string())
-                                    .monospace()
-                                    .size(14.0)
-                                    .color(if selected { ACCENT } else { TEXT }),
-                            );
-                        });
-                    });
-                    row.col(|ui| {
-                        let color = if port.key.protocol == "TCP" {
-                            ACCENT
-                        } else {
-                            WARNING
-                        };
-                        let text = ui.painter().layout_no_wrap(
-                            port.key.protocol.to_owned(),
-                            egui::FontId::monospace(10.0),
-                            color,
-                        );
-                        // Size the pill from its text, independently of the table's
-                        // full-height cell layout, then center it in both directions.
-                        let rect = egui::Rect::from_center_size(
-                            ui.max_rect().center(),
-                            text.size() + egui::vec2(12.0, 6.0),
-                        );
-                        ui.painter().rect(
-                            rect,
-                            3,
-                            color.gamma_multiply(0.08),
-                            Stroke::new(1.0_f32, color.gamma_multiply(0.25)),
-                            egui::StrokeKind::Inside,
-                        );
-                        ui.painter()
-                            .galley(rect.center() - text.size() * 0.5, text, color);
-                    });
-                    row.col(|ui| {
-                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            ui.label(
-                                RichText::new(
-                                    port.key
-                                        .pid
-                                        .map(|p| p.to_string())
-                                        .unwrap_or_else(|| "—".into()),
-                                )
+            });
+            row.col(|ui| {
+                let color = if port.key.protocol == "TCP" {
+                    ACCENT
+                } else {
+                    WARNING
+                };
+                let text = ui.painter().layout_no_wrap(
+                    port.key.protocol.to_owned(),
+                    egui::FontId::monospace(10.0),
+                    color,
+                );
+                // Size the pill from its text, independently of the table's
+                // full-height cell layout, then center it in both directions.
+                let rect = egui::Rect::from_center_size(
+                    ui.max_rect().center(),
+                    text.size() + egui::vec2(12.0, 6.0),
+                );
+                ui.painter().rect(
+                    rect,
+                    3,
+                    color.gamma_multiply(0.08),
+                    Stroke::new(1.0_f32, color.gamma_multiply(0.25)),
+                    egui::StrokeKind::Inside,
+                );
+                ui.painter()
+                    .galley(rect.center() - text.size() * 0.5, text, color);
+            });
+            row.col(|ui| {
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.label(
+                        RichText::new(
+                            port.key
+                                .pid
+                                .map(|p| p.to_string())
+                                .unwrap_or_else(|| "—".into()),
+                        )
+                        .monospace()
+                        .size(11.0)
+                        .color(MUTED),
+                    );
+                });
+            });
+            row.col(|ui| {
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    process_icon(ui, process, app_icons::SMALL);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(
+                                process
+                                    .map(|p| p.name.as_str())
+                                    .unwrap_or("Unknown / restricted"),
+                            )
+                            .size(13.0),
+                        )
+                        .truncate(),
+                    );
+                });
+            });
+            if wide {
+                row.col(|ui| {
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(port.key.local.ip().to_string())
                                 .monospace()
                                 .size(11.0)
                                 .color(MUTED),
-                            );
-                        });
+                        );
                     });
-                    row.col(|ui| {
-                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            process_icon(ui, process, app_icons::SMALL);
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(
-                                        process
-                                            .map(|p| p.name.as_str())
-                                            .unwrap_or("Unknown / restricted"),
-                                    )
-                                    .size(13.0),
-                                )
+                });
+            }
+            row.col(|ui| {
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        dot(
+                            ui,
+                            if port.state == "Listen" {
+                                ACCENT
+                            } else {
+                                MUTED
+                            },
+                        );
+                        ui.add(
+                            egui::Label::new(RichText::new(&port.state).size(11.0).color(MUTED))
                                 .truncate(),
-                            );
-                        });
+                        );
                     });
-                    if wide {
-                        row.col(|ui| {
-                            ui.with_layout(
-                                egui::Layout::left_to_right(egui::Align::Center),
-                                |ui| {
-                                    ui.label(
-                                        RichText::new(port.key.local.ip().to_string())
-                                            .monospace()
-                                            .size(11.0)
-                                            .color(MUTED),
-                                    );
-                                },
-                            );
-                        });
-                    }
-                    row.col(|ui| {
-                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 4.0;
-                                dot(
-                                    ui,
-                                    if port.state == "Listen" {
-                                        ACCENT
-                                    } else {
-                                        MUTED
-                                    },
-                                );
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(&port.state).size(11.0).color(MUTED),
-                                    )
-                                    .truncate(),
-                                );
-                            });
-                        });
-                    });
-                    let response = row.response().on_hover_text(format!(
-                        "{}\n{}",
-                        port.key.local,
-                        process
-                            .map(|p| p.executable.as_str())
-                            .unwrap_or("Owner unavailable")
-                    ));
-                    if response.clicked() {
-                        self.selected = Some(port.key.clone());
-                        self.inspector_tab = 0;
-                    }
                 });
             });
+            let response = row.response().on_hover_text(format!(
+                "{}\n{}",
+                port.key.local,
+                process
+                    .map(|p| p.executable.as_str())
+                    .unwrap_or("Owner unavailable")
+            ));
+            if response.clicked() {
+                self.selected = Some(port.key.clone());
+                self.inspector_tab = 0;
+            }
+        });
     }
 
     fn notifications(&mut self, ui: &mut egui::Ui) {

@@ -1,10 +1,20 @@
 use crate::environment_settings::{save, valid_name};
+use crate::table::{Col, Sort, Table, compare_text};
 use crate::ui::{ACCENT, LINE, MUTED, PANEL, SURFACE, WARNING, input_frame, rule, text_input};
 use eframe::egui::{self, RichText};
+use egui_extras::Column;
+
+#[derive(Clone, Copy, Default, PartialEq)]
+enum By {
+    #[default]
+    Name,
+    Value,
+}
 
 #[derive(Default)]
 pub struct Variables {
     query: String,
+    sort: Sort<By>,
     rows: Vec<(String, String, String)>,
     loaded: bool,
     view_scope: usize,
@@ -114,12 +124,25 @@ impl Variables {
         }
         ui.add_space(12.0);
         let query = self.query.trim().to_lowercase();
-        let rows: Vec<_> = self
+        let mut rows: Vec<_> = self
             .rows
             .iter()
             .filter(|r| r.2 == scope_label(self.view_scope) && r.0.to_lowercase().contains(&query))
             .cloned()
             .collect();
+        rows.sort_by(|a, b| {
+            self.sort.apply(match self.sort.by {
+                By::Name => compare_text(&a.0, &b.0),
+                // Lists show their number of entries and follow the plain values.
+                By::Value => {
+                    let entries = |row: &(String, String, String)| {
+                        is_list(&row.0).then(|| split_list(&row.1).len())
+                    };
+                    let order = entries(a).cmp(&entries(b));
+                    order.then_with(|| compare_text(&a.1, &b.1))
+                }
+            })
+        });
         if self
             .selected
             .as_ref()
@@ -139,56 +162,39 @@ impl Variables {
                 egui::vec2(left_width, available.y),
                 egui::Layout::top_down(egui::Align::Min),
                 |ui| {
-                    use egui_extras::{Column, TableBuilder};
-                    TableBuilder::new(ui)
-                        .id_salt("variables-table")
-                        .striped(true)
-                        .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
-                        .column(Column::initial(left_width * 0.48))
-                        .column(Column::remainder())
-                        .sense(egui::Sense::click())
-                        .header(30.0, |mut header| {
-                            header.col(|ui| {
-                                ui.label(RichText::new("Variable").color(MUTED));
-                            });
-                            header.col(|ui| {
-                                ui.label(RichText::new("Value").color(MUTED));
-                            });
-                        })
-                        .body(|body| {
-                            body.rows(36.0, rows.len(), |mut row| {
-                                let item = &rows[row.index()];
-                                row.set_selected(
-                                    self.selected
-                                        .as_ref()
-                                        .is_some_and(|k| k.0 == item.0 && k.1 == item.2),
-                                );
-                                row.col(|ui| {
-                                    ui.add(
-                                        egui::Label::new(
-                                            RichText::new(&item.0).size(12.0).strong(),
-                                        )
-                                        .truncate(),
-                                    );
-                                });
-                                row.col(|ui| {
-                                    let preview = if is_list(&item.0) {
-                                        format!("{} entries", split_list(&item.1).len())
-                                    } else {
-                                        item.1.replace(['\r', '\n'], " ")
-                                    };
-                                    ui.add(
-                                        egui::Label::new(
-                                            RichText::new(preview).size(12.0).color(MUTED),
-                                        )
-                                        .truncate(),
-                                    );
-                                });
-                                if row.response().clicked() {
-                                    self.selected = Some((item.0.clone(), item.2.clone()));
-                                }
-                            });
+                    let columns = [
+                        Col::new("Variable", Column::initial(left_width * 0.48)).sort(By::Name),
+                        Col::new("Value", Column::remainder()).sort(By::Value),
+                    ];
+                    let table = Table::new("variables-table", columns).clickable();
+                    table.show(ui, &mut self.sort, 36.0, rows.len(), |mut row| {
+                        let item = &rows[row.index()];
+                        row.set_selected(
+                            self.selected
+                                .as_ref()
+                                .is_some_and(|k| k.0 == item.0 && k.1 == item.2),
+                        );
+                        row.col(|ui| {
+                            ui.add(
+                                egui::Label::new(RichText::new(&item.0).size(12.0).strong())
+                                    .truncate(),
+                            );
                         });
+                        row.col(|ui| {
+                            let preview = if is_list(&item.0) {
+                                format!("{} entries", split_list(&item.1).len())
+                            } else {
+                                item.1.replace(['\r', '\n'], " ")
+                            };
+                            ui.add(
+                                egui::Label::new(RichText::new(preview).size(12.0).color(MUTED))
+                                    .truncate(),
+                            );
+                        });
+                        if row.response().clicked() {
+                            self.selected = Some((item.0.clone(), item.2.clone()));
+                        }
+                    });
                     if rows.is_empty() {
                         ui.add_space(24.0);
                         ui.label(if self.query.is_empty() {

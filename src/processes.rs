@@ -1,6 +1,10 @@
-use crate::{app_icons, ui::*};
+use crate::{
+    app_icons,
+    table::{Col, Sort, Table},
+    ui::*,
+};
 use eframe::egui::{self, RichText};
-use egui_extras::{Column, TableBuilder};
+use egui_extras::Column;
 use std::{
     path::PathBuf,
     sync::mpsc,
@@ -80,8 +84,7 @@ pub struct Processes {
     rx: mpsc::Receiver<Event>,
     rows: Vec<Process>,
     query: String,
-    sort: usize,
-    descending: bool,
+    sort: Sort<usize>,
     auto: bool,
     busy: bool,
     last: Instant,
@@ -148,8 +151,7 @@ impl Processes {
             rx,
             rows: vec![],
             query: String::new(),
-            sort: 0,
-            descending: false,
+            sort: Sort::default(),
             auto: true,
             busy: false,
             last: Instant::now(),
@@ -207,26 +209,18 @@ impl Processes {
             ui.label(RichText::new("CPU may exceed 100% across cores. Protected processes may hide their executable path.").small().color(MUTED));
             let query = self.query.trim().to_lowercase();
             let rows: Vec<_> = self.rows.iter().collect();
-            let ordered = sorted_process_rows(&rows, self.sort, self.descending, &self.expanded, &query);
+            let ordered = sorted_process_rows(&rows, self.sort.by, self.sort.descending, &self.expanded, &query);
             if ordered.iter().all(|row| matches!(row, ProcessRow::Section(_))) { ui.label(if self.busy { "Loading processes…" } else { "No matching processes." }); }
-            TableBuilder::new(ui).id_salt("process_table").cell_layout(egui::Layout::left_to_right(egui::Align::Center)).striped(true).column(Column::remainder().at_least(130.0))
-                .column(Column::initial(65.0)).column(Column::initial(65.0)).column(Column::initial(90.0))
-                .column(Column::initial(90.0)).column(Column::initial(90.0)).header(30.0, |mut header| {
-                    for (i, name) in ["Name", "PID", "CPU", "Memory", "Status", "Actions"].iter().enumerate() {
-                        header.col(|ui| {
-                            if i < 5 {
-                                let label = if self.sort == i {
-                                    format!("{name} {}", if self.descending { "▼" } else { "▲" })
-                                } else { (*name).to_owned() };
-                                if ui.selectable_label(self.sort == i, label).clicked() {
-                                    if self.sort == i { self.descending = !self.descending; } else { self.sort = i; self.descending = matches!(i, 2 | 3); }
-                                    ctx.request_repaint();
-                                }
-                            } else { ui.label(*name); }
-                        });
-                    }
-                }).body(|body| {
-                    body.rows(36.0, ordered.len(), |mut row| {
+            let columns = [
+                Col::new("Name", Column::remainder().at_least(130.0)).sort(0),
+                Col::new("PID", Column::initial(65.0)).sort(1),
+                Col::new("CPU", Column::initial(65.0)).sort_desc(2),
+                Col::new("Memory", Column::initial(90.0)).sort_desc(3),
+                Col::new("Status", Column::initial(90.0)).sort(4),
+                Col::new("Actions", Column::initial(90.0)),
+            ];
+            let table = Table::new("process_table", columns);
+            table.show(ui, &mut self.sort, 36.0, ordered.len(), |mut row| {
                         match &ordered[row.index()] {
                         ProcessRow::Section(section) => {
                             row.col(|ui| { ui.label(RichText::new(*section).strong().color(ACCENT)); });
@@ -268,8 +262,7 @@ impl Processes {
                         }); });
                         }
                         }
-                    });
-                });
+            });
         });
         if let Some(p) = self.confirmation.clone() {
             egui::Modal::new(egui::Id::new("end_process")).show(ctx, |ui| {
@@ -634,8 +627,7 @@ mod tests {
             rx,
             rows: vec![process(10, "Beta", 10.0, 100)],
             query: String::new(),
-            sort: 0,
-            descending: false,
+            sort: Sort::default(),
             auto: false,
             busy: false,
             last: Instant::now(),
@@ -661,9 +653,7 @@ mod tests {
                 .iter()
                 .find_map(|shape| {
                     if let egui::Shape::Text(text) = &shape.shape
-                        && (text.galley.text() == name
-                            || text.galley.text().starts_with(&format!("{name} ▲"))
-                            || text.galley.text().starts_with(&format!("{name} ▼")))
+                        && text.galley.text() == name
                     {
                         return Some(text.pos + text.galley.size() * 0.5);
                     }
@@ -685,9 +675,9 @@ mod tests {
                         |ctx| view.show(ctx, &mut Page::default()),
                     );
                 }
-                assert_eq!(view.sort, column);
+                assert_eq!(view.sort.by, column);
                 let initial_descending = column != 1 && column != 4;
-                assert_eq!(view.descending, initial_descending ^ (click == 1));
+                assert_eq!(view.sort.descending, initial_descending ^ (click == 1));
             }
         }
     }

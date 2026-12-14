@@ -1,8 +1,10 @@
 use crate::{
     cleanup::{self, DeleteReport, Progress, Scan, ScanUpdate},
+    table::{Col, Sort, Table},
     ui::*,
 };
 use eframe::egui::{self, RichText, Stroke};
+use egui_extras::Column;
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
     path::{Path, PathBuf},
@@ -78,8 +80,7 @@ pub struct Cleanup {
     kind: usize,
     source: String,
     minimum: u64,
-    sort: usize,
-    descending: bool,
+    sort: Sort<usize>,
     rows: Vec<usize>,
     dirty: bool,
     busy: bool,
@@ -119,8 +120,7 @@ impl Cleanup {
             kind: 0,
             source: String::new(),
             minimum: 0,
-            sort: 0,
-            descending: true,
+            sort: Sort::descending(0),
             rows: Vec::new(),
             dirty: true,
             busy: false,
@@ -860,9 +860,9 @@ impl Cleanup {
             egui::ComboBox::from_id_salt("cleanup_sort")
                 .width(148.0)
                 .height(300.0)
-                .selected_text(sort_label(self.sort, self.descending))
+                .selected_text(sort_label(self.sort))
                 .show_ui(ui, |ui| {
-                    for (sort, descending) in [
+                    for (by, descending) in [
                         (0, true),
                         (0, false),
                         (1, true),
@@ -875,13 +875,12 @@ impl Cleanup {
                     ] {
                         if ui
                             .selectable_label(
-                                self.sort == sort && self.descending == descending,
-                                sort_label(sort, descending),
+                                self.sort == Sort { by, descending },
+                                sort_label(Sort { by, descending }),
                             )
                             .clicked()
                         {
-                            self.sort = sort;
-                            self.descending = descending;
+                            self.sort = Sort { by, descending };
                             self.dirty = true;
                         }
                     }
@@ -967,7 +966,7 @@ impl Cleanup {
         self.rows.sort_unstable_by(|&a, &b| {
             let a = &scan.entries[a];
             let b = &scan.entries[b];
-            let order = match self.sort {
+            let order = match self.sort.by {
                 0 => a.bytes.cmp(&b.bytes),
                 1 => a.modified.cmp(&b.modified),
                 2 => a.created.cmp(&b.created),
@@ -976,11 +975,7 @@ impl Cleanup {
                 _ => a.path.cmp(&b.path),
             }
             .then_with(|| a.path.cmp(&b.path));
-            if self.descending {
-                order.reverse()
-            } else {
-                order
-            }
+            self.sort.apply(order)
         });
     }
     fn results(&mut self, ui: &mut egui::Ui) {
@@ -1037,286 +1032,130 @@ impl Cleanup {
                 self.reset_filters();
             }
         } else {
-            // Match the result cards' 10 px margin plus 1 px border.
-            egui::Frame::new()
-                .inner_margin(egui::Margin::symmetric(11, 0))
-                .show(&mut table_ui, |ui| {
-                    ui.horizontal(|ui| {
-                        let mut all = selectable > 0 && visible_selected == selectable;
-                        if ui
-                            .add_enabled(
-                                can_select && selectable > 0,
-                                egui::Checkbox::without_text(&mut all).indeterminate(
-                                    visible_selected > 0 && visible_selected < selectable,
-                                ),
-                            )
-                            .on_hover_text("Select or clear all visible folders")
-                            .changed()
-                        {
-                            for &i in &self.rows {
-                                let e = &scan.entries[i];
-                                if e.issue.is_none() {
-                                    if all {
-                                        self.selected.insert(e.path.clone());
-                                    } else {
-                                        self.selected.remove(&e.path);
-                                    }
-                                }
-                            }
+            let mut select_all = None;
+            let mut toggled = None;
+            let columns = [
+                Col::new("Folder", Column::remainder().at_least(220.0).clip(true)).sort(5),
+                Col::new("Source", Column::exact(150.0)).sort(3),
+                Col::new("Size", Column::exact(96.0)).sort_desc(0),
+                Col::new("Modified", Column::exact(110.0))
+                    .sort_desc(1)
+                    .show_if(wide),
+                Col::new("", Column::exact(30.0)),
+            ];
+            let table = Table::new("cleanup_results", columns).lead(|ui| {
+                let mut all = selectable > 0 && visible_selected == selectable;
+                let some = visible_selected > 0 && visible_selected < selectable;
+                let checkbox = egui::Checkbox::without_text(&mut all).indeterminate(some);
+                let checkbox = ui.add_enabled(can_select && selectable > 0, checkbox);
+                if checkbox
+                    .on_hover_text("Select or clear all visible folders")
+                    .changed()
+                {
+                    select_all = Some(all);
+                }
+            });
+            let before = self.sort;
+            table.show(
+                &mut table_ui,
+                &mut self.sort,
+                48.0,
+                self.rows.len(),
+                |mut row| {
+                    let e = &scan.entries[self.rows[row.index()]];
+                    let is_selected = self.selected.contains(&e.path);
+                    row.set_selected(is_selected);
+                    row.col(|ui| {
+                        let mut selected = is_selected;
+                        let checkbox = ui.add_enabled(
+                            can_select && e.issue.is_none(),
+                            egui::Checkbox::without_text(&mut selected),
+                        );
+                        let blocked = e.issue.as_deref().unwrap_or(if self.busy {
+                            "Selection is available after the scan stops."
+                        } else {
+                            "Rescan to update these results."
+                        });
+                        if checkbox.on_disabled_hover_text(blocked).changed() {
+                            toggled = Some(e.path.clone());
                         }
-                        let card_width = (table_rect.width() - 16.0).max(320.0);
-                        let columns = result_columns(card_width, wide);
-                        ui.allocate_space(egui::vec2(24.0, 18.0));
-                        fixed_cell(
+                        folder_glyph(ui, kind_color(e.kind));
+                        let name = e.path.file_name().unwrap_or_default().to_string_lossy();
+                        let parent = e.path.parent().unwrap_or(&e.path);
+                        let relative = parent.strip_prefix(&scan.root).unwrap_or(parent);
+                        let location = if relative.as_os_str().is_empty() {
+                            display(&scan.root)
+                        } else {
+                            display(relative)
+                        };
+                        two_lines(
                             ui,
-                            columns,
-                            18.0,
-                            egui::Layout::left_to_right(egui::Align::Center),
-                            |ui| {
-                                ui.label(
-                                    RichText::new(format!(
-                                        "Folder  ·  {} matching",
-                                        number(self.rows.len())
-                                    ))
-                                    .size(10.0)
-                                    .color(MUTED),
-                                );
-                            },
-                        );
-                        fixed_cell(
-                            ui,
-                            150.0,
-                            18.0,
-                            egui::Layout::left_to_right(egui::Align::Center),
-                            |ui| {
-                                ui.label(RichText::new("Source").size(10.0).color(MUTED));
-                            },
-                        );
-                        fixed_cell(
-                            ui,
-                            84.0,
-                            18.0,
-                            egui::Layout::left_to_right(egui::Align::Center),
-                            |ui| {
-                                ui.label(RichText::new("Size").size(10.0).color(MUTED));
-                            },
-                        );
-                        if wide {
-                            fixed_cell(
-                                ui,
-                                110.0,
-                                18.0,
-                                egui::Layout::left_to_right(egui::Align::Center),
-                                |ui| {
-                                    ui.label(RichText::new("Modified").size(10.0).color(MUTED));
-                                },
-                            );
-                        }
+                            RichText::new(name).size(14.0).strong(),
+                            RichText::new(location).size(11.0).color(MUTED),
+                        )
+                        .on_hover_text(display(&e.path));
                     });
-                });
-            table_ui.add_space(5.0);
-
-            // Scans can find thousands of folders, so only visible cards are laid
-            // out. Every card must therefore be exactly `CARD_HEIGHT` tall.
-            table_ui.spacing_mut().item_spacing.y = CARD_GAP;
-            egui::ScrollArea::vertical()
-                .id_salt(("cleanup_result_cards", wide))
-                .auto_shrink([false, false])
-                .max_height((table_height - 29.0).max(30.0))
-                .show_rows(
-                    &mut table_ui,
-                    CARD_HEIGHT,
-                    self.rows.len(),
-                    |ui, visible| {
-                        ui.set_width(table_rect.width());
-                        let card_width = (table_rect.width() - 16.0).max(320.0);
-                        for &index in &self.rows[visible] {
-                            let e = &scan.entries[index];
-                            let is_selected = self.selected.contains(&e.path);
-                            let mut changed_selection = false;
-                            let frame = egui::Frame::new()
-                                .fill(if is_selected { SELECTED_FILL } else { PANEL })
-                                .stroke(Stroke::new(
-                                    1.0_f32,
-                                    if is_selected {
-                                        ACCENT.gamma_multiply(0.55)
-                                    } else {
-                                        LINE
-                                    },
-                                ))
-                                .corner_radius(7)
-                                .inner_margin(egui::Margin::symmetric(10, 4));
-                            frame.show(ui, |ui| {
-                                ui.set_min_width((card_width - 22.0).max(200.0));
-                                ui.horizontal(|ui| {
-                                    let mut selected = is_selected;
-                                    let checkbox = ui.add_enabled(
-                                        can_select && e.issue.is_none(),
-                                        egui::Checkbox::without_text(&mut selected),
-                                    );
-                                    if checkbox
-                                        .on_disabled_hover_text(e.issue.as_deref().unwrap_or(
-                                            if self.busy {
-                                                "Selection is available after the scan stops."
-                                            } else {
-                                                "Rescan to update these results."
-                                            },
-                                        ))
-                                        .changed()
-                                    {
-                                        changed_selection = true;
-                                    }
-
-                                    folder_glyph(ui, kind_color(e.kind));
-                                    let columns = result_columns(card_width, wide);
-                                    fixed_cell(
-                                        ui,
-                                        columns,
-                                        38.0,
-                                        egui::Layout::top_down(egui::Align::Min),
-                                        |ui| {
-                                            ui.spacing_mut().item_spacing.y = 1.0;
-                                            let name = e
-                                                .path
-                                                .file_name()
-                                                .unwrap_or_default()
-                                                .to_string_lossy();
-                                            ui.add(
-                                                egui::Label::new(
-                                                    RichText::new(name).size(14.0).strong(),
-                                                )
-                                                .truncate(),
-                                            )
-                                            .on_hover_text(display(&e.path));
-                                            let parent = e.path.parent().unwrap_or(&e.path);
-                                            let relative =
-                                                parent.strip_prefix(&scan.root).unwrap_or(parent);
-                                            let location = if relative.as_os_str().is_empty() {
-                                                display(&scan.root)
-                                            } else {
-                                                display(relative)
-                                            };
-                                            ui.add(
-                                                egui::Label::new(
-                                                    RichText::new(location).size(11.0).color(MUTED),
-                                                )
-                                                .truncate(),
-                                            );
-                                        },
-                                    );
-                                    fixed_cell(
-                                        ui,
-                                        150.0,
-                                        38.0,
-                                        egui::Layout::left_to_right(egui::Align::Center),
-                                        |ui| {
-                                            egui::Frame::new()
-                                                .fill(SURFACE)
-                                                .corner_radius(4)
-                                                .inner_margin(egui::Margin::symmetric(7, 4))
-                                                .show(ui, |ui| {
-                                                    ui.vertical(|ui| {
-                                                        ui.spacing_mut().item_spacing.y = 1.0;
-                                                        ui.add(
-                                                            egui::Label::new(
-                                                                RichText::new(e.source).size(11.0),
-                                                            )
-                                                            .truncate(),
-                                                        );
-                                                        ui.label(
-                                                            RichText::new(kind_label(e.kind))
-                                                                .size(10.0)
-                                                                .color(MUTED),
-                                                        );
-                                                    });
-                                                });
-                                        },
-                                    );
-                                    fixed_cell(
-                                        ui,
-                                        84.0,
-                                        38.0,
-                                        egui::Layout::top_down(egui::Align::Min),
-                                        |ui| {
-                                            ui.spacing_mut().item_spacing.y = 1.0;
-                                            ui.label(
-                                                RichText::new(if e.issue.is_some() {
-                                                    "Unavailable".into()
-                                                } else {
-                                                    bytes(e.bytes)
-                                                })
-                                                .size(14.0)
-                                                .strong()
-                                                .color(if e.issue.is_some() {
-                                                    WARNING
-                                                } else {
-                                                    TEXT
-                                                }),
-                                            );
-                                            ui.label(
-                                                RichText::new(if e.issue.is_some() {
-                                                    "Needs review".into()
-                                                } else {
-                                                    format!("{} files", number(e.files))
-                                                })
-                                                .size(10.0)
-                                                .color(MUTED),
-                                            );
-                                        },
-                                    );
-                                    if wide {
-                                        fixed_cell(
-                                            ui,
-                                            110.0,
-                                            38.0,
-                                            egui::Layout::left_to_right(egui::Align::Center),
-                                            |ui| {
-                                                ui.label(
-                                                    RichText::new(date(e.modified))
-                                                        .size(10.0)
-                                                        .color(MUTED),
-                                                );
-                                            },
-                                        );
-                                    }
-                                    fixed_cell(
-                                        ui,
-                                        28.0,
-                                        38.0,
-                                        egui::Layout::left_to_right(egui::Align::Center),
-                                        |ui| {
-                                            let actions = ui
-                                                .add(egui::Button::new("•••").frame(false))
-                                                .on_hover_text("Folder actions");
-                                            // Keyed by path: rows move while a scan streams in,
-                                            // and an open menu must stay with its folder.
-                                            egui::Popup::menu(&actions)
-                                                .id(egui::Id::new(("cleanup_row_menu", &e.path)))
-                                                .show(|ui| {
-                                                    if ui.button("Details").clicked() {
-                                                        self.inspected = Some(e.path.clone());
-                                                    }
-                                                    if ui
-                                                        .button(crate::file_manager::SHOW_LABEL)
-                                                        .clicked()
-                                                    {
-                                                        show_folder = Some(e.path.clone());
-                                                    }
-                                                });
-                                        },
-                                    );
-                                });
-                            });
-                            if changed_selection {
-                                if is_selected {
-                                    self.selected.remove(&e.path);
-                                } else {
-                                    self.selected.insert(e.path.clone());
+                    row.col(|ui| {
+                        two_lines(
+                            ui,
+                            RichText::new(e.source).size(12.0),
+                            RichText::new(kind_label(e.kind)).size(11.0).color(MUTED),
+                        );
+                    });
+                    row.col(|ui| {
+                        let (size, files, color) = if e.issue.is_some() {
+                            ("Unavailable".into(), "Needs review".into(), WARNING)
+                        } else {
+                            let files = format!("{} files", number(e.files));
+                            (bytes(e.bytes), files, TEXT)
+                        };
+                        two_lines(
+                            ui,
+                            RichText::new(size).size(14.0).strong().color(color),
+                            RichText::new(files).size(11.0).color(MUTED),
+                        );
+                    });
+                    if wide {
+                        row.col(|ui| caption(ui, &date(e.modified)));
+                    }
+                    row.col(|ui| {
+                        let actions = ui
+                            .add(egui::Button::new("•••").frame(false))
+                            .on_hover_text("Folder actions");
+                        // Keyed by path: rows move while a scan streams in,
+                        // and an open menu must stay with its folder.
+                        egui::Popup::menu(&actions)
+                            .id(egui::Id::new(("cleanup_row_menu", &e.path)))
+                            .show(|ui| {
+                                if ui.button("Details").clicked() {
+                                    self.inspected = Some(e.path.clone());
                                 }
-                            }
-                        }
-                    },
-                );
+                                if ui.button(crate::file_manager::SHOW_LABEL).clicked() {
+                                    show_folder = Some(e.path.clone());
+                                }
+                            });
+                    });
+                },
+            );
+            self.dirty |= self.sort != before;
+            if let Some(path) = toggled
+                && !self.selected.remove(&path)
+            {
+                self.selected.insert(path);
+            }
+            if let Some(all) = select_all {
+                for &i in &self.rows {
+                    let e = &scan.entries[i];
+                    if e.issue.is_some() {
+                        continue;
+                    }
+                    if all {
+                        self.selected.insert(e.path.clone());
+                    } else {
+                        self.selected.remove(&e.path);
+                    }
+                }
+            }
         }
         ui.add_space((ui.available_height() - footer_height).max(0.0));
         rule(ui);
@@ -1740,8 +1579,8 @@ fn folder_glyph(ui: &mut egui::Ui, color: egui::Color32) {
     ui.painter()
         .add(egui::Shape::line(points, Stroke::new(1.2_f32, color)));
 }
-fn sort_label(sort: usize, descending: bool) -> &'static str {
-    match (sort, descending) {
+fn sort_label(sort: Sort<usize>) -> &'static str {
+    match (sort.by, sort.descending) {
         (0, true) => "Largest first",
         (0, false) => "Smallest first",
         (1, true) => "Recently modified",
@@ -1755,14 +1594,16 @@ fn sort_label(sort: usize, descending: bool) -> &'static str {
         _ => "Path A-Z",
     }
 }
-/// Outer height of a result card: a 38 pt row, 4 pt margins and 1 pt borders.
-const CARD_HEIGHT: f32 = 48.0;
-const CARD_GAP: f32 = 8.0;
-
-fn result_columns(card_width: f32, wide: bool) -> f32 {
-    let fixed = 22.0 + 18.0 + 24.0 + 60.0 + 150.0 + 84.0 + 28.0;
-    let fixed = fixed + if wide { 110.0 } else { 0.0 };
-    (card_width - fixed).max(170.0)
+/// A cell with a detail below its main text.
+fn two_lines(ui: &mut egui::Ui, main: RichText, detail: RichText) -> egui::Response {
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 1.0;
+        ui.add_space(7.0);
+        let response = ui.add(egui::Label::new(main).truncate());
+        ui.add(egui::Label::new(detail).truncate());
+        response
+    })
+    .inner
 }
 fn fixed_cell(
     ui: &mut egui::Ui,

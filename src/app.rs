@@ -60,8 +60,7 @@ pub struct VijiDeck {
     scanned: bool,
     notice: Option<(String, bool)>,
     confirmation: Option<StopRequest>,
-    descending: bool,
-    sort: usize,
+    sort: crate::table::Sort<usize>,
     inspector_tab: usize,
     host: String,
     vijitek_logo: egui::TextureHandle,
@@ -164,8 +163,10 @@ impl VijiDeck {
             scanned,
             notice: None,
             confirmation: None,
-            descending: preferences.descending,
-            sort: preferences.sort,
+            sort: crate::table::Sort {
+                by: preferences.sort,
+                descending: preferences.descending,
+            },
             inspector_tab: 0,
             host: sysinfo::System::host_name().unwrap_or_else(|| "This computer".into()),
             vijitek_logo,
@@ -324,8 +325,8 @@ impl VijiDeck {
             auto_update_checks: self.updates.auto,
             listeners_only: self.listeners_only,
             protocol: self.protocol,
-            sort: self.sort,
-            descending: self.descending,
+            sort: self.sort.by,
+            descending: self.sort.descending,
         };
         if prefs != self.saved_preferences
             && let Some(store) = &mut self.storage

@@ -3,11 +3,12 @@ use crate::{
     app_icons,
     processes::{Page, folder_button, page_tabs},
     startup::{self, Entry, Inventory},
+    table::{Col, Sort, Table, compare_text},
     ui::*,
     worker,
 };
 use eframe::egui::{self, RichText};
-use egui_extras::{Column, TableBuilder};
+use egui_extras::Column;
 use std::{path::PathBuf, sync::mpsc::Receiver};
 
 type Job<T> = Option<Receiver<Result<T, String>>>;
@@ -40,6 +41,15 @@ impl Filter {
     }
 }
 
+#[derive(Clone, Copy, Default, PartialEq)]
+enum By {
+    #[default]
+    Name,
+    Source,
+    Users,
+    State,
+}
+
 enum Request {
     Set(Entry, bool),
     Show(PathBuf),
@@ -57,6 +67,7 @@ pub struct Startup {
     error: Option<String>,
     query: String,
     filter: Filter,
+    sort: Sort<By>,
 }
 
 impl Startup {
@@ -142,10 +153,19 @@ impl Startup {
                 ui.add_space(12.0);
                 let query = self.query.trim().to_lowercase();
                 let entries = &inventory.entries;
-                let rows: Vec<_> = entries
+                let mut rows: Vec<_> = entries
                     .iter()
                     .filter(|entry| self.filter.accepts(entry) && entry.matches(&query))
                     .collect();
+                // Entries are read in name order, which ties keep.
+                rows.sort_by(|a, b| {
+                    self.sort.apply(match self.sort.by {
+                        By::Name => compare_text(&a.name, &b.name),
+                        By::Source => a.source.label().cmp(b.source.label()),
+                        By::Users => a.source.all_users().cmp(&b.source.all_users()),
+                        By::State => b.enabled.cmp(&a.enabled),
+                    })
+                });
                 let enabled = entries.iter().filter(|entry| entry.enabled).count();
                 let (shown, total) = (rows.len(), entries.len());
                 caption(
@@ -165,7 +185,7 @@ impl Startup {
                     return;
                 }
                 let idle = self.changing.is_none() && self.reading.is_none();
-                if let Some(request) = table(ui, &rows, idle) {
+                if let Some(request) = table(ui, &rows, &mut self.sort, idle) {
                     self.act(request);
                 }
             });
@@ -239,90 +259,80 @@ impl Startup {
 }
 
 /// Returns what the user asks for.
-fn table(ui: &mut egui::Ui, rows: &[&Entry], idle: bool) -> Option<Request> {
+fn table(ui: &mut egui::Ui, rows: &[&Entry], sort: &mut Sort<By>, idle: bool) -> Option<Request> {
     let mut request = None;
-    TableBuilder::new(ui)
-        .id_salt("startup-table")
-        .striped(true)
-        .resizable(false)
-        .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
-        .column(Column::remainder().at_least(150.0).clip(true))
-        .column(Column::exact(100.0))
-        .column(Column::exact(72.0))
-        .column(Column::exact(84.0))
-        .column(Column::exact(128.0))
-        .header(30.0, |mut header| {
-            for label in ["APP", "SOURCE", "USERS", "STATE", "ACTIONS"] {
-                header.col(|ui| caption(ui, label));
-            }
-        })
-        .body(|body| {
-            body.rows(48.0, rows.len(), |mut row| {
-                let entry = rows[row.index()];
-                row.col(|ui| {
-                    app_icons::show(ui, &entry.icon, &entry.name, app_icons::LARGE);
-                    ui.add_space(4.0);
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 1.0;
-                        ui.add_space(6.0);
-                        ui.add(egui::Label::new(&entry.name).truncate())
-                            .on_hover_text(&entry.command);
-                        let (about, color) = if entry.missing {
-                            (format!("File not found: {}", entry.file), WARNING)
-                        } else {
-                            let about = [&entry.description, &entry.publisher]
-                                .into_iter()
-                                .filter(|text| !text.is_empty() && **text != entry.name)
-                                .map(String::as_str)
-                                .collect::<Vec<_>>()
-                                .join(" · ");
-                            (about, MUTED)
-                        };
-                        let about = RichText::new(about).size(12.0).color(color);
-                        ui.add(egui::Label::new(about).truncate());
-                    });
-                });
-                row.col(|ui| caption(ui, entry.source.label()));
-                row.col(|ui| {
-                    let all = entry.source.all_users();
-                    caption(ui, if all { "All users" } else { "Only you" });
-                });
-                row.col(|ui| {
-                    if entry.enabled {
-                        badge(ui, "Enabled", ACCENT);
-                    } else {
-                        badge(ui, "Disabled", MUTED);
-                    }
-                });
-                row.col(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    let (label, color) = if entry.enabled {
-                        ("Disable", WARNING)
-                    } else {
-                        ("Enable", ACCENT)
-                    };
-                    let button = egui::Button::new(RichText::new(label).color(color))
-                        .min_size(egui::vec2(80.0, 30.0));
-                    let mut response = ui
-                        .add_enabled(idle && !entry.locked, button)
-                        .on_disabled_hover_text(if entry.locked {
-                            "Managed by a policy"
-                        } else {
-                            "Wait for the current action"
-                        });
-                    if entry.source.all_users() {
-                        response = response.on_hover_text("Needs administrator permission");
-                    }
-                    if response.clicked() {
-                        request = Some(Request::Set(entry.clone(), !entry.enabled));
-                    }
-                    let shown = !entry.file.is_empty() && !entry.missing;
-                    if folder_button(ui, shown).clicked() {
-                        request = Some(Request::Show(entry.file.clone().into()));
-                    }
-                });
+    let columns = [
+        Col::new("App", Column::remainder().at_least(150.0).clip(true)).sort(By::Name),
+        Col::new("Source", Column::exact(100.0)).sort(By::Source),
+        Col::new("Users", Column::exact(72.0)).sort(By::Users),
+        Col::new("State", Column::exact(84.0)).sort(By::State),
+        Col::new("Actions", Column::exact(128.0)),
+    ];
+    Table::new("startup-table", columns).show(ui, sort, 48.0, rows.len(), |mut row| {
+        let entry = rows[row.index()];
+        row.col(|ui| {
+            app_icons::show(ui, &entry.icon, &entry.name, app_icons::LARGE);
+            ui.add_space(4.0);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
+                ui.add_space(6.0);
+                ui.add(egui::Label::new(&entry.name).truncate())
+                    .on_hover_text(&entry.command);
+                let (about, color) = if entry.missing {
+                    (format!("File not found: {}", entry.file), WARNING)
+                } else {
+                    let about = [&entry.description, &entry.publisher]
+                        .into_iter()
+                        .filter(|text| !text.is_empty() && **text != entry.name)
+                        .map(String::as_str)
+                        .collect::<Vec<_>>()
+                        .join(" · ");
+                    (about, MUTED)
+                };
+                let about = RichText::new(about).size(12.0).color(color);
+                ui.add(egui::Label::new(about).truncate());
             });
         });
+        row.col(|ui| caption(ui, entry.source.label()));
+        row.col(|ui| {
+            let all = entry.source.all_users();
+            caption(ui, if all { "All users" } else { "Only you" });
+        });
+        row.col(|ui| {
+            if entry.enabled {
+                badge(ui, "Enabled", ACCENT);
+            } else {
+                badge(ui, "Disabled", MUTED);
+            }
+        });
+        row.col(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let (label, color) = if entry.enabled {
+                ("Disable", WARNING)
+            } else {
+                ("Enable", ACCENT)
+            };
+            let button = egui::Button::new(RichText::new(label).color(color))
+                .min_size(egui::vec2(80.0, 30.0));
+            let mut response = ui
+                .add_enabled(idle && !entry.locked, button)
+                .on_disabled_hover_text(if entry.locked {
+                    "Managed by a policy"
+                } else {
+                    "Wait for the current action"
+                });
+            if entry.source.all_users() {
+                response = response.on_hover_text("Needs administrator permission");
+            }
+            if response.clicked() {
+                request = Some(Request::Set(entry.clone(), !entry.enabled));
+            }
+            let shown = !entry.file.is_empty() && !entry.missing;
+            if folder_button(ui, shown).clicked() {
+                request = Some(Request::Show(entry.file.clone().into()));
+            }
+        });
+    });
     request
 }
 

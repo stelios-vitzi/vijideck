@@ -2,32 +2,46 @@
 use crate::{
     app_icons,
     apps::{self, Action, App, Finished, Inventory},
+    environment_facts::sort_key,
+    table::{Col, Sort, Table, compare_text},
     ui::*,
     worker,
 };
 use eframe::egui::{self, RichText};
-use egui_extras::{Column, TableBuilder};
-use std::sync::mpsc::Receiver;
+use egui_extras::Column;
+use std::{cmp::Ordering, sync::mpsc::Receiver};
 
 type Job<T> = Option<Receiver<Result<T, String>>>;
 
-#[derive(Clone, Copy, Default, PartialEq)]
-enum Sort {
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum By {
     #[default]
     Name,
+    Version,
+    Drive,
     Size,
-    Newest,
+    Date,
 }
 
-impl Sort {
-    const ALL: [Self; 3] = [Self::Name, Self::Size, Self::Newest];
+/// Offered in the sort menu, which also covers the date without a column.
+const SORTS: [Sort<By>; 3] = [
+    Sort::ascending(By::Name),
+    Sort::descending(By::Size),
+    Sort::descending(By::Date),
+];
 
-    fn label(self) -> &'static str {
-        match self {
-            Self::Name => "Sort by name",
-            Self::Size => "Largest first",
-            Self::Newest => "Newest first",
-        }
+fn sort_label(sort: Sort<By>) -> &'static str {
+    match (sort.by, sort.descending) {
+        (By::Name, false) => "Sort by name",
+        (By::Name, true) => "Name, Z to A",
+        (By::Version, false) => "Lowest version first",
+        (By::Version, true) => "Highest version first",
+        (By::Drive, false) => "Sort by drive",
+        (By::Drive, true) => "Drive, Z to A",
+        (By::Size, false) => "Smallest first",
+        (By::Size, true) => "Largest first",
+        (By::Date, false) => "Oldest first",
+        (By::Date, true) => "Newest first",
     }
 }
 
@@ -43,7 +57,7 @@ pub struct Apps {
     error: Option<String>,
     query: String,
     drive: Option<char>,
-    sort: Sort,
+    sort: Sort<By>,
     /// An uninstaller may still be open, so returning to the window reads the list.
     watching: bool,
     focused: bool,
@@ -137,10 +151,10 @@ impl Apps {
                             }
                         });
                     egui::ComboBox::from_id_salt("apps-sort")
-                        .selected_text(self.sort.label())
+                        .selected_text(sort_label(self.sort))
                         .show_ui(ui, |ui| {
-                            for sort in Sort::ALL {
-                                ui.selectable_value(&mut self.sort, sort, sort.label());
+                            for sort in SORTS {
+                                ui.selectable_value(&mut self.sort, sort, sort_label(sort));
                             }
                         });
                 });
@@ -156,7 +170,7 @@ impl Apps {
                     return;
                 }
                 let idle = self.acting.is_none() && self.reading.is_none();
-                if let Some(request) = table(ui, &rows, idle) {
+                if let Some(request) = table(ui, &rows, &mut self.sort, idle) {
                     self.confirmation = Some(request);
                 }
             });
@@ -318,19 +332,25 @@ impl Apps {
     }
 }
 
-fn rows<'a>(apps: &'a [App], query: &str, drive: Option<char>, sort: Sort) -> Vec<&'a App> {
+fn rows<'a>(apps: &'a [App], query: &str, drive: Option<char>, sort: Sort<By>) -> Vec<&'a App> {
     let query = query.trim().to_lowercase();
     let mut rows: Vec<_> = apps
         .iter()
         .filter(|app| (drive.is_none() || app.drive == drive) && app.matches(&query))
         .collect();
     // The list is already in name order, which stable sorting keeps for ties.
-    match sort {
-        Sort::Name => {}
-        Sort::Size => rows.sort_by_key(|app| std::cmp::Reverse(app.size)),
-        Sort::Newest => rows.sort_by(|a, b| b.date.cmp(&a.date)),
-    }
+    rows.sort_by(|a, b| sort.apply(compare(a, b, sort.by)));
     rows
+}
+
+fn compare(a: &App, b: &App, by: By) -> Ordering {
+    match by {
+        By::Name => compare_text(&a.name, &b.name),
+        By::Version => sort_key(&a.version).cmp(&sort_key(&b.version)),
+        By::Drive => a.drive.cmp(&b.drive),
+        By::Size => a.size.cmp(&b.size),
+        By::Date => a.date.cmp(&b.date),
+    }
 }
 
 fn size(bytes: Option<u64>) -> String {
@@ -345,94 +365,107 @@ fn size(bytes: Option<u64>) -> String {
 }
 
 /// Returns the action the user asks for.
-fn table(ui: &mut egui::Ui, rows: &[&App], idle: bool) -> Option<(App, Action)> {
+fn table(
+    ui: &mut egui::Ui,
+    rows: &[&App],
+    sort: &mut Sort<By>,
+    idle: bool,
+) -> Option<(App, Action)> {
     let mut request = None;
-    TableBuilder::new(ui)
-        .id_salt("apps-table")
-        .striped(true)
-        .resizable(false)
-        .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
-        .column(Column::remainder().at_least(150.0).clip(true))
-        .column(Column::exact(108.0).clip(true))
-        .column(Column::exact(44.0))
-        .column(Column::exact(72.0))
-        .column(Column::exact(186.0))
-        .header(30.0, |mut header| {
-            for label in ["APP", "VERSION", "DRIVE", "SIZE", "ACTIONS"] {
-                header.col(|ui| caption(ui, label));
-            }
-        })
-        .body(|body| {
-            body.rows(48.0, rows.len(), |mut row| {
-                let app = rows[row.index()];
-                row.col(|ui| {
-                    app_icons::show(ui, &app.icon, &app.name, app_icons::LARGE);
-                    ui.add_space(4.0);
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 1.0;
-                        ui.add_space(6.0);
-                        let name = ui.add(egui::Label::new(&app.name).truncate());
-                        if !app.location.is_empty() {
-                            name.on_hover_text(&app.location);
-                        }
-                        let about = [app.publisher.as_str(), app.date.as_str()]
-                            .into_iter()
-                            .filter(|text| !text.is_empty())
-                            .collect::<Vec<_>>()
-                            .join(" · ");
-                        let about = RichText::new(about).size(12.0).color(MUTED);
-                        ui.add(egui::Label::new(about).truncate());
-                    });
-                });
-                row.col(|ui| {
-                    let version = RichText::new(&app.version).size(13.0).color(TEXT_2);
-                    ui.add(egui::Label::new(version).truncate());
-                });
-                row.col(|ui| {
-                    let drive = app.drive.map_or("—".into(), |drive| format!("{drive}:"));
-                    caption(ui, &drive);
-                });
-                row.col(|ui| caption(ui, &size(app.size)));
-                row.col(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    let repair = app.repair_action();
-                    let hint = match repair {
-                        Some(Action::Change) => "Opens the app's setup, where many offer a repair",
-                        Some(_) => "Repairs the app's files",
-                        None => "This app offers no repair",
-                    };
-                    let action = repair.unwrap_or(Action::Repair);
-                    let button = egui::Button::new(action.label()).min_size(egui::vec2(76.0, 30.0));
-                    if ui
-                        .add_enabled(idle && repair.is_some(), button)
-                        .on_hover_text(hint)
-                        .on_disabled_hover_text(hint)
-                        .clicked()
-                    {
-                        request = Some((app.clone(), action));
-                    }
-                    let button = egui::Button::new(RichText::new("Uninstall").color(WARNING))
-                        .min_size(egui::vec2(88.0, 30.0));
-                    if ui
-                        .add_enabled(idle && app.can_uninstall(), button)
-                        .on_disabled_hover_text(if app.can_uninstall() {
-                            "Wait for the current action"
-                        } else {
-                            "Its uninstaller is missing, or Windows does not allow removing it"
-                        })
-                        .clicked()
-                    {
-                        request = Some((app.clone(), Action::Uninstall));
-                    }
-                });
+    let columns = [
+        Col::new("App", Column::remainder().at_least(150.0).clip(true)).sort(By::Name),
+        Col::new("Version", Column::exact(104.0).clip(true)).sort(By::Version),
+        Col::new("Drive", Column::exact(48.0)).sort(By::Drive),
+        Col::new("Size", Column::exact(72.0)).sort_desc(By::Size),
+        Col::new("Actions", Column::exact(186.0)),
+    ];
+    Table::new("apps-table", columns).show(ui, sort, 48.0, rows.len(), |mut row| {
+        let app = rows[row.index()];
+        row.col(|ui| {
+            app_icons::show(ui, &app.icon, &app.name, app_icons::LARGE);
+            ui.add_space(4.0);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
+                ui.add_space(6.0);
+                let name = ui.add(egui::Label::new(&app.name).truncate());
+                if !app.location.is_empty() {
+                    name.on_hover_text(&app.location);
+                }
+                let about = [app.publisher.as_str(), app.date.as_str()]
+                    .into_iter()
+                    .filter(|text| !text.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                let about = RichText::new(about).size(12.0).color(MUTED);
+                ui.add(egui::Label::new(about).truncate());
             });
         });
+        row.col(|ui| {
+            let version = RichText::new(&app.version).size(13.0).color(TEXT_2);
+            ui.add(egui::Label::new(version).truncate());
+        });
+        row.col(|ui| {
+            let drive = app.drive.map_or("—".into(), |drive| format!("{drive}:"));
+            caption(ui, &drive);
+        });
+        row.col(|ui| caption(ui, &size(app.size)));
+        row.col(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let repair = app.repair_action();
+            let hint = match repair {
+                Some(Action::Change) => "Opens the app's setup, where many offer a repair",
+                Some(_) => "Repairs the app's files",
+                None => "This app offers no repair",
+            };
+            let action = repair.unwrap_or(Action::Repair);
+            let button = egui::Button::new(action.label()).min_size(egui::vec2(76.0, 30.0));
+            if ui
+                .add_enabled(idle && repair.is_some(), button)
+                .on_hover_text(hint)
+                .on_disabled_hover_text(hint)
+                .clicked()
+            {
+                request = Some((app.clone(), action));
+            }
+            let button = egui::Button::new(RichText::new("Uninstall").color(WARNING))
+                .min_size(egui::vec2(88.0, 30.0));
+            if ui
+                .add_enabled(idle && app.can_uninstall(), button)
+                .on_disabled_hover_text(if app.can_uninstall() {
+                    "Wait for the current action"
+                } else {
+                    "Its uninstaller is missing, or Windows does not allow removing it"
+                })
+                .clicked()
+            {
+                request = Some((app.clone(), Action::Uninstall));
+            }
+        });
+    });
     request
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "ui-preview")]
+    #[test]
+    fn sorts_by_every_column() {
+        let mut page = Apps::default();
+        page.preview(false);
+        let mut apps = page.inventory.unwrap().apps;
+        for app in &mut apps {
+            app.version = "3.9".into();
+        }
+        apps[2].version = "3.13".into();
+        let first = |sort| rows(&apps, "", None, sort)[0].name.clone();
+        assert_eq!(first(Sort::ascending(By::Name)), "Example Archiver");
+        assert_eq!(first(Sort::descending(By::Name)), "Example Runtime (x64)");
+        assert_eq!(first(Sort::descending(By::Size)), "Example Game");
+        assert_eq!(first(Sort::descending(By::Drive)), "Example Game");
+        assert_eq!(first(Sort::descending(By::Version)), "Example Code Editor");
+    }
 
     #[test]
     fn formats_sizes() {

@@ -61,6 +61,7 @@ mod startup;
 #[cfg(windows)]
 mod startup_ui;
 mod storage;
+mod table;
 mod ui;
 mod update;
 mod volumes;
