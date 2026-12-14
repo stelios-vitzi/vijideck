@@ -25,4 +25,4 @@ jobs:
             echo '::error::The BUILDER_TOKEN secret is missing, so the release build was not started'
             exit 1
           fi
-          gh workflow run release-vijideck.yml -R stelios-vitzi/desktop-builder -f tag="$TAG"
+          gh workflow run release-vijideck.yml -R stelios-vitzi/desktop-builder --ref main -f tag="$TAG"
