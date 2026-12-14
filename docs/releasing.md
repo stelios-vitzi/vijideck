@@ -17,7 +17,7 @@
 - Update the root Cargo.toml version and Cargo.lock together. Keep xtask's version
   aligned if releasing it as part of the same version. Push a matching `v<version>`
   tag only after the reviewed changes are committed.
-- After the tag push, start the private builder. It publishes the GitHub Release
+- The tag push starts the private builder. It publishes the GitHub Release
   once the version check, platform jobs, and RustSec audit succeed. Publish a
   pre-release tag such as `v0.3.1-rc.1` first to inspect the packages, and
   afterwards check the packages, combined SHA256SUMS.txt, release notes, known

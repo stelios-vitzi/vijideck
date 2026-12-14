@@ -1,0 +1,28 @@
+# Pushing a version tag, such as v1.2.3 or v1.2.3-rc.1, starts the release build in our
+# private desktop-builder repository. It checks that the tag is on main and matches
+# Cargo.toml, then tests, packages and publishes the release here.
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-*']
+
+permissions: {}
+
+jobs:
+  start:
+    name: Start the release build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Tell desktop-builder to release this tag
+        env:
+          # A fine-grained token for desktop-builder only, with Actions: read and write.
+          GH_TOKEN: ${{ secrets.BUILDER_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo '::error::The BUILDER_TOKEN secret is missing, so the release build was not started'
+            exit 1
+          fi
+          gh workflow run release-vijideck.yml -R stelios-vitzi/desktop-builder -f tag="$TAG"
